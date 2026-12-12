@@ -34,7 +34,7 @@ export default function SecurityPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Security And Data Handling</h1>
+          <h1>Security and data handling</h1>
           <p>Plain-English controls for inventory, order, customer, and inbound shipment files.</p>
         </div>
         <div className="toolbar">
@@ -59,21 +59,21 @@ export default function SecurityPage() {
           <span className="insight-icon planner">
             <LockKeyhole size={18} />
           </span>
-          <h2>No Hardcoded Secrets</h2>
+          <h2>Credential storage</h2>
           <p>Local settings use environment variables. Hosted credentials are designed for SSM Parameter Store.</p>
         </div>
         <div className="insight-card compact">
           <span className="insight-icon waste">
             <Database size={18} />
           </span>
-          <h2>Private Upload Flow</h2>
+          <h2>Private upload flow</h2>
           <p>Hosted imports use private S3 object storage and DynamoDB-backed operational views.</p>
         </div>
         <div className="insight-card compact">
           <span className="insight-icon stockout">
             <ShieldCheck size={18} />
           </span>
-          <h2>Approval, Not Writeback</h2>
+          <h2>Approvals and system access</h2>
           <p>Approver/admin roles can approve recommendations, but the MVP does not change ERP or WMS records.</p>
         </div>
       </section>
@@ -82,7 +82,7 @@ export default function SecurityPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>What Is Stored</h2>
+              <h2>What is stored</h2>
               <p>
                 Only the data needed to produce inventory, FEFO (First Expired, First Out), reorder, customer, and query
                 insights.
@@ -112,7 +112,7 @@ export default function SecurityPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>AI Boundary</h2>
+              <h2>AI data access</h2>
               <p>StockSense AI is not an unrestricted database chatbot.</p>
             </div>
           </div>
@@ -141,7 +141,7 @@ export default function SecurityPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>Retention Policy</h2>
+              <h2>Retention policy</h2>
               <p>Default retention windows. Final values should be confirmed with the internal data owner.</p>
             </div>
           </div>
@@ -168,7 +168,7 @@ export default function SecurityPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>SIEM And Edge Security</h2>
+              <h2>Monitoring and network security</h2>
               <p>Controls designed for an internal operations workspace before broader enterprise rollout.</p>
             </div>
           </div>
@@ -199,7 +199,7 @@ export default function SecurityPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Internal Rollout Boundaries</h2>
+            <h2>Internal access</h2>
             <p>
               StockSense AI is suitable for an internal operations workspace with named users, role-based approvals,
               private file storage, audit visibility, and no ERP writeback. A broader enterprise rollout should finalize

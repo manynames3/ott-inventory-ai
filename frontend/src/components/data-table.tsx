@@ -11,7 +11,7 @@ type DataTableProps = {
 };
 
 function formatHeader(column: string) {
-  const label = column.replaceAll("_", " ");
+  const label = column.replaceAll("_", " ").replace(/\bsku\b/gi, "SKU").replace(/\bid\b/gi, "ID");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -41,7 +41,7 @@ export function DataTable({ columns, rows, emptyLabel = "No rows", tableClassNam
   }
 
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" tabIndex={0} role="region" aria-label={ariaLabel || columns.slice(0, 3).map(formatHeader).join(", ") + " table"}>
       <table className={`data-table${tableClassName ? ` ${tableClassName}` : ""}`} aria-label={ariaLabel}>
         <thead>
           <tr>

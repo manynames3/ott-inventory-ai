@@ -136,7 +136,7 @@ export default function AdminPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Admin</h1>
+          <h1>Workspace settings</h1>
           <p>Manage workspace setup, internal rollout, access posture, and company sign-in readiness.</p>
         </div>
         <div className="toolbar">
@@ -185,7 +185,7 @@ export default function AdminPage() {
             <section className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Tenant Profile</h2>
+                  <h2>Organization profile</h2>
                   <p>Workspace lifecycle and primary account identity.</p>
                 </div>
               </div>
@@ -219,7 +219,7 @@ export default function AdminPage() {
             <section className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Internal Rollout</h2>
+                  <h2>Internal rollout</h2>
                   <p>Operational status for launch, owner handoff, and renewal checkpoints.</p>
                 </div>
               </div>
@@ -271,7 +271,7 @@ export default function AdminPage() {
             <section className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Enterprise Sign-In</h2>
+                  <h2>Company sign-in</h2>
                   <p>Secure hosted login is active; company login status is tracked here.</p>
                 </div>
               </div>

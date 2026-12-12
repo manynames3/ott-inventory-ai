@@ -1,17 +1,15 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { LoaderCircle, Send } from "lucide-react";
+import { ArrowUpRight, LoaderCircle, Send, Sparkles } from "lucide-react";
 
 import { DataTable } from "@/components/data-table";
-import { EmptyState } from "@/components/feedback";
 import { apiPost, IS_DEMO_MODE, QueryResponse } from "@/lib/api";
 
 const examples = [
   "Who needs another order right now?",
   "Which SKUs will stock out in the next 30 days?",
   "Which inventory expires soon?",
-  "Which customers usually buy SKU 08252K every month?",
   "What should we reorder this week?"
 ];
 const MAX_QUESTION_LENGTH = 500;
@@ -19,7 +17,7 @@ const MAX_QUESTION_LENGTH = 500;
 function aiModeLabel(result: QueryResponse): string {
   if (result.ai_status === "llm_augmented") return "AI reasoning active";
   if (IS_DEMO_MODE || result.ai_status?.startsWith("demo")) return "Demo rule-based answers";
-  if (result.ai_status?.includes("fallback")) return "Safe rule-based fallback";
+  if (result.ai_status?.includes("fallback")) return "Rule-based answer";
   return "Safe query mode";
 }
 
@@ -31,13 +29,14 @@ function aiSourceLabel(result: QueryResponse): string {
     return "No live model call in public demo";
   }
   if (result.ai?.configured === false) {
-    return "AI key not configured";
+    return "Using inventory records only";
   }
-  return "Rule-based materialized views";
+  return "Inventory records";
 }
 
 export default function QueryPage() {
-  const [question, setQuestion] = useState(examples[0]);
+  const [question, setQuestion] = useState("");
+  const [submitted, setSubmitted] = useState("");
   const [result, setResult] = useState<QueryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,6 +48,9 @@ export default function QueryPage() {
       setError("Enter a question about inventory, demand, customers, or replenishment.");
       return;
     }
+    if (loading) return;
+    setSubmitted(normalizedQuestion);
+    setResult(null);
     setLoading(true);
     setError(null);
     try {
@@ -65,16 +67,17 @@ export default function QueryPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Query</h1>
+          <h1>Ask StockSense</h1>
           <p>Ask about inventory, demand, customers, and replenishment.</p>
         </div>
       </header>
 
-      <section className="panel">
-        <form className="form-grid" onSubmit={submit}>
-          <label htmlFor="question">Question</label>
+      <section className="ask-workspace">
+        <form onSubmit={submit} aria-busy={loading}>
+          <label htmlFor="question"><Sparkles size={18} /> Your question</label>
           <textarea
             id="question"
+            placeholder="Which products need attention this week?"
             className="textarea"
             value={question}
             onChange={(event) => {
@@ -87,26 +90,26 @@ export default function QueryPage() {
             required
           />
           <div className="field-meta" id="question-help">
-            <span>Questions are answered from approved operational views and include source context.</span>
-            <strong>{question.length}/{MAX_QUESTION_LENGTH}</strong>
+            <span>{question.length}/{MAX_QUESTION_LENGTH}</span>
+            <button className="button" type="submit" disabled={loading || !question.trim()}>
+              {loading ? <LoaderCircle className="spin" size={17} /> : <Send size={17} />}
+              {loading ? "Checking inventory..." : "Ask StockSense"}
+            </button>
           </div>
-          <div className="toolbar">
-            {examples.map((example) => (
-              <button
-                className="button secondary"
-                key={example}
-                type="button"
-                onClick={() => setQuestion(example)}
-              >
-                {example}
+        </form>
+        {!result && !loading && (
+          <div className="ask-suggestions">
+            {examples.map(example => (
+              <button key={example} type="button" onClick={() => {
+                setQuestion(example);
+                setError(null);
+                document.getElementById("question")?.focus();
+              }}>
+                {example} <ArrowUpRight size={16} />
               </button>
             ))}
           </div>
-          <button className="button" type="submit" disabled={loading || !question.trim()}>
-            {loading ? <LoaderCircle className="spin" size={17} /> : <Send size={17} />}
-            {loading ? "Running query..." : "Run query"}
-          </button>
-        </form>
+        )}
       </section>
 
       {error ? (
@@ -119,7 +122,8 @@ export default function QueryPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2>{result.template.replaceAll("_", " ")}</h2>
+              <h2 aria-live="polite">{submitted}</h2>
+              <p>{result.template.replaceAll("_", " ")}</p>
             </div>
           </div>
           <div className="ai-status-row">
@@ -177,11 +181,6 @@ export default function QueryPage() {
           ) : null}
           <DataTable columns={result.columns} rows={result.rows} emptyLabel="No matching rows" />
         </section>
-      ) : !error ? (
-        <EmptyState
-          title="No query results yet"
-          message="Choose an example or ask a question above to generate a cited operational answer."
-        />
       ) : null}
     </>
   );

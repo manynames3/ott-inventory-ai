@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, UploadCloud } from "lucide-react";
 
 import { DataTable } from "@/components/data-table";
-import { PageLoading } from "@/components/feedback";
+import { PageError, PageLoading } from "@/components/feedback";
 import { MetricCard } from "@/components/metric-card";
 import { ForecastValidationResponse, apiGet, formatNumber } from "@/lib/api";
 
@@ -61,12 +61,17 @@ export default function ForecastValidationPage() {
 
   const summary = state.data?.summary;
 
+  if (state.error) {
+    return <PageError title="Forecast quality unavailable" message={state.error}
+      action={<button type="button" className="button" onClick={() => window.location.reload()}>Try again</button>} />;
+  }
+
   return (
     <>
       <header className="page-header">
         <div>
-          <h1>Forecast Validation</h1>
-          <p>Backtest reorder demand forecasts against the most recent 30 days of actual order history.</p>
+          <h1>Forecast quality</h1>
+          <p>Compare forecasts with actual demand over the latest 30 days of orders.</p>
         </div>
         <div className="toolbar">
           <Link className="button secondary" href="/imports">
@@ -75,12 +80,10 @@ export default function ForecastValidationPage() {
           </Link>
           <Link className="button" href="/query">
             <Activity size={17} />
-            Ask StockSense AI
+            Ask StockSense
           </Link>
         </div>
       </header>
-
-      {state.error ? <div className="message error" role="alert">{state.error}</div> : null}
 
       <section className="metrics-grid">
         <MetricCard label="SKUs validated" value={formatNumber(summary?.sku_count || 0)} tone="value" />
@@ -95,8 +98,8 @@ export default function ForecastValidationPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Buyer Data Accuracy Check</h2>
-            <p>Use this before trusting reorder points. High-error rows tell planners where promotions, customer changes, or sparse data need override.</p>
+            <h2>Forecast accuracy by product</h2>
+            <p>Review large differences before placing orders.</p>
           </div>
         </div>
         <DataTable

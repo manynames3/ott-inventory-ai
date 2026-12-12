@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FileDown, LayoutDashboard, RotateCcw, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { ConfirmDialog, PageError, PageLoading } from "@/components/feedback";
@@ -19,7 +19,8 @@ import {
   formatCurrency
 } from "@/lib/api";
 import { csvValue } from "@/lib/csv";
-import { buildPriorityActions } from "@/lib/priority-actions";
+import { usePriorityActions } from "@/components/use-priority-actions";
+import { actionKey } from "@/lib/priority-actions";
 
 const ACTION_REVIEW_KEY = "stocksense_action_review_v1";
 
@@ -51,19 +52,6 @@ function notesFromReviews(reviews: Record<string, ActionReviewState>) {
       .filter(([, value]) => value.note)
       .map(([key, value]) => [key, value.note || ""])
   );
-}
-
-function actionKey(row: Record<string, unknown>): string {
-  return [
-    row.priority,
-    row.action_type,
-    row.sku,
-    row.warehouse,
-    row.lot_id || "sku",
-    row.due_date
-  ]
-    .map((value) => String(value || ""))
-    .join("::");
 }
 
 function text(value: unknown): string {
@@ -156,7 +144,27 @@ export default function ActionsPage() {
       .finally(() => setReviewsLoading(false));
   }, []);
 
-  const actions = useMemo(() => (dashboard ? buildPriorityActions(dashboard) : []), [dashboard]);
+  const actions = usePriorityActions(dashboard);
+  const [highlight, setHighlight] = useState("");
+  const target = useRef<HTMLElement>(null);
+  useEffect(() => {
+    function readSelection() {
+      const hash = new URLSearchParams(window.location.hash.slice(1));
+      setHighlight(hash.get("review") || "");
+    }
+    readSelection();
+    window.addEventListener("hashchange", readSelection);
+    return () => window.removeEventListener("hashchange", readSelection);
+  }, []);
+  const targetIndex = highlight ? actions.findIndex(row => actionKey(row) === highlight) : -1;
+  useEffect(() => {
+    if (targetIndex < 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      target.current?.focus({ preventScroll: true });
+      target.current?.scrollIntoView({ block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [targetIndex]);
   const p1Count = actions.filter((row) => row.priority === "P1").length;
   const historyReady = !reviewsLoading && reviewStorage !== "unavailable";
   const query = search.trim().toLowerCase();
@@ -166,7 +174,8 @@ export default function ActionsPage() {
       [row.sku, row.product_name, row.warehouse, row.lot_id, row.action_type]
         .some(value => String(value ?? "").toLowerCase().includes(query)));
   });
-  const visibleActions = matching.slice(0, visibleCount);
+  const limit = !query && filter === "all" ? Math.max(visibleCount, targetIndex + 1) : visibleCount;
+  const visibleActions = matching.slice(0, limit);
   const reorderValue = dashboard?.kpis.recommended_reorder_value || 0;
   const wasteValue = dashboard?.kpis.waste_reduction_opportunity || 0;
   const reviewCounts = useMemo(() => {
@@ -366,10 +375,10 @@ export default function ActionsPage() {
         <div className="toolbar">
           <Link className="button secondary" href="/">
             <LayoutDashboard size={17} />
-            Dashboard
+            Overview
           </Link>
           <Link className="button" href="/query">
-            Ask StockSense AI
+            Ask StockSense
           </Link>
         </div>
       </header>
@@ -425,6 +434,9 @@ export default function ActionsPage() {
         {(!noticeKey || !visibleActions.some(row => actionKey(row) === noticeKey)) && reviewNotice ? (
           <div className={`message ${reviewNotice.tone}`} role={reviewNotice.tone === "warning" ? "alert" : "status"}>{reviewNotice.text}</div>
         ) : null}
+        {highlight && targetIndex === -1 && (
+          <p className="message warning" role="status">That recommendation is no longer in this queue. Check the latest actions below.</p>
+        )}
         {visibleActions.length ? (
           <div className="planner-review-list">
             {visibleActions.map((row) => {
@@ -434,7 +446,8 @@ export default function ActionsPage() {
               const locked = !canEditReviews || Boolean(busyActionKey) || (state.status === "accepted" && !canApproveActions);
               const dirty = note !== (state.note || "");
               return (
-                <article className="planner-review-card" key={key}>
+                <article className={highlight === key ? "planner-review-card highlight" : "planner-review-card"} key={key}
+                  ref={highlight === key ? target : undefined} tabIndex={-1}>
                   <div className="planner-review-heading">
                     <div>
                       <div className="planner-review-tags">
@@ -442,7 +455,7 @@ export default function ActionsPage() {
                         {historyReady ? <StatusPill value={state.status} /> : null}
                       </div>
                       <h3>
-                        {text(row.action_type)}: {text(row.sku)}
+                        {text(row.action_type)}: <Link className="table-link" href={`/sku?sku=${encodeURIComponent(String(row.sku))}`}>{text(row.sku)}</Link>
                       </h3>
                       <p>{text(row.product_name)}{row.warehouse ? ` - ${text(row.warehouse)}` : ""}</p>
                     </div>
@@ -473,23 +486,22 @@ export default function ActionsPage() {
                       <span>Reason</span>
                       <p>{text(row.reason)}</p>
                     </div>
-                    <div>
-                      <span>Confidence</span>
-                      <p>{text(row.confidence_reason)}</p>
-                    </div>
                   </div>
 
-                  <div className="planner-review-status">
-                    <span>Review evidence</span>
-                    <p>
-                      {!historyReady ? "Review status unavailable." : state.updated_at
-                        ? `Last updated by ${state.updated_by || "unknown"} on ${formatTimestamp(state.updated_at)}.`
-                        : "Not reviewed yet."}
-                      {!historyReady ? null : state.approved_by
-                        ? ` Approved by ${state.approved_by} on ${formatTimestamp(state.approved_at)}.`
-                        : " Approval is required before this becomes an execution handoff."}
-                    </p>
-                  </div>
+                  <details>
+                    <summary>Confidence and review history</summary>
+                    <div className="planner-review-status">
+                      <p>{text(row.confidence_reason)}</p>
+                      <p>
+                        {!historyReady ? "Review status unavailable." : state.updated_at
+                          ? `Last updated by ${state.updated_by || "unknown"} on ${formatTimestamp(state.updated_at)}.`
+                          : "Not reviewed yet."}
+                        {!historyReady ? null : state.approved_by
+                          ? ` Approved by ${state.approved_by} on ${formatTimestamp(state.approved_at)}.`
+                          : " Approval is required before this becomes an execution handoff."}
+                      </p>
+                    </div>
+                  </details>
 
                   <label className="planner-note-label">
                     <span>Planner note{dirty ? " (unsaved)" : ""}</span>
@@ -552,9 +564,9 @@ export default function ActionsPage() {
                 </article>
               );
             })}
-            {visibleCount < matching.length ? (
-              <button className="button secondary" type="button" onClick={() => setVisibleCount(count => count + 18)}>
-                Show more actions ({matching.length - visibleCount} remaining)
+            {limit < matching.length ? (
+              <button className="button secondary" type="button" onClick={() => setVisibleCount(limit + 18)}>
+                Show more actions ({matching.length - limit} remaining)
               </button>
             ) : null}
           </div>
@@ -575,7 +587,7 @@ export default function ActionsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Ranked Action Queue</h2>
+            <h2>Ranked action queue</h2>
             <p>{actions.length.toLocaleString()} recommendations ranked by urgency and due date. The table remains available for audit and export checks.</p>
           </div>
         </div>

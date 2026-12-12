@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const routes = ["/", "/login/", "/users/", "/actions/", "/imports/", "/query/", "/reports/"];
+export const routes = ["/", "/login/", "/users/", "/actions/", "/imports/", "/query/", "/reports/",
+  "/admin/", "/audit/", "/customers/", "/landing/", "/onboarding/", "/sales/", "/security/", "/sku/", "/status/", "/validation/"];
 
 async function fetchText(url, script = false) {
   try {

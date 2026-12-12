@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, ListChecks, ShieldCheck } from "lucide-react";
 
 import { DataTable } from "@/components/data-table";
-import { PageLoading } from "@/components/feedback";
+import { PageError, PageLoading } from "@/components/feedback";
 import { csvValue } from "@/lib/csv";
 import { MetricCard } from "@/components/metric-card";
 import {
@@ -140,12 +140,17 @@ export default function ReportsPage() {
     return <PageLoading label="Loading weekly operations report" />;
   }
 
+  if (state.error) {
+    return <PageError title="Action report unavailable" message={state.error}
+      action={<button type="button" className="button" onClick={() => window.location.reload()}>Try again</button>} />;
+  }
+
   return (
     <>
       <header className="page-header">
         <div>
-          <h1>Weekly Action Report</h1>
-          <p>Approved and dismissed planner decisions summarized for the weekly operations review.</p>
+          <h1>Action report</h1>
+          <p>Approved and dismissed decisions across all saved reviews.</p>
         </div>
         <div className="toolbar">
           <Link className="button secondary" href="/actions">
@@ -159,13 +164,11 @@ export default function ReportsPage() {
         </div>
       </header>
 
-      {state.error ? <div className="message error" role="alert">{state.error}</div> : null}
-
       <section className="metrics-grid">
-        <MetricCard label="Approved opportunity value" value={formatCurrency(acceptedValue)} tone="value" />
-        <MetricCard label="Waste opportunity approved" value={formatCurrency(wasteProtected)} tone="waste" />
-        <MetricCard label="Fill-rate opportunity approved" value={formatCurrency(fillRateProtected)} tone="stockout" />
-        <MetricCard label="Dismissed opportunity value" value={formatCurrency(dismissedValue)} tone="risk" />
+        <MetricCard label="Approved value" value={formatCurrency(acceptedValue)} tone="value" />
+        <MetricCard label="Waste prevention" value={formatCurrency(wasteProtected)} tone="waste" />
+        <MetricCard label="Fill-rate protection" value={formatCurrency(fillRateProtected)} tone="stockout" />
+        <MetricCard label="Dismissed value" value={formatCurrency(dismissedValue)} tone="risk" />
         <MetricCard label="Reviewed actions" value={formatNumber(reviewed.length)} tone="reorder" />
       </section>
       <p className="metrics-helper">
@@ -178,8 +181,8 @@ export default function ReportsPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>Operations Summary</h2>
-              <p>Use this section in the weekly operations review.</p>
+              <h2>Operations summary</h2>
+              <p>Estimated impact of saved decisions.</p>
             </div>
           </div>
           <div className="security-list">
@@ -206,7 +209,7 @@ export default function ReportsPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>Report Controls</h2>
+              <h2>Report controls</h2>
               <p>Recommendations stay decision support only. No ERP or WMS record is changed by approving an action.</p>
             </div>
           </div>
@@ -226,14 +229,14 @@ export default function ReportsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Reviewed Action Ledger</h2>
-            <p>Approved and dismissed decisions that back the weekly ROI report.</p>
+            <h2>Reviewed actions</h2>
+            <p>Financial impact and notes for each decision.</p>
           </div>
         </div>
         <DataTable
           columns={["status", "action_type", "sku", "product_name", "financial_impact", "note", "approver"]}
           rows={rows}
-          emptyLabel="Approve or dismiss planner actions to generate a weekly ROI report."
+          emptyLabel="No decisions yet. Review a priority action to include it here."
         />
       </section>
     </>

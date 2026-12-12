@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { syncDemoData } from "../frontend/sync-demo-data.mjs";
-import { verifyOnce } from "./verify_live_frontend.mjs";
+import { routes, verifyOnce } from "./verify_live_frontend.mjs";
 
 function workspace(t) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
@@ -63,7 +63,7 @@ test("all pages and all referenced bundles must pass verification", async t => {
   await assert.rejects(verifyOnce(env), /empty workspace sign-in/);
   mode = "valid";
   const dir = workspace(t);
-  for (const route of ["", "login", "users", "actions", "imports", "query", "reports"]) {
+  for (const route of routes) {
     mkdirSync(join(dir, route), { recursive: true });
     writeFileSync(join(dir, route, "index.html"), '<script src="/new.js"></script>');
   }

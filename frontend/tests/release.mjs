@@ -8,7 +8,7 @@ import { verifyOnce } from "../../scripts/verify_live_frontend.mjs";
 const root = resolve("out");
 const headers = await readFile(join(root, "_headers"), "utf8");
 const policy = headers.match(/Content-Security-Policy: (.+)/)[1];
-const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
+const types = { ".webp": "image/webp", ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   const file = resolve(root, "." + path, extname(path) ? "" : "index.html");
@@ -45,6 +45,18 @@ try {
   let uploaded = false;
   let committed = 0;
   let failReview = false;
+  let empty = false;
+  let failDashboard = false;
+  const chart = {
+    inventory_by_expiration_bucket: [
+      { bucket: "expired", value: 10, quantity: 1 },
+      { bucket: "0-30 days", value: 20, quantity: 2 },
+      { bucket: "31-60 days", value: 30, quantity: 3 },
+      { bucket: "61-90 days", value: 40, quantity: 4 }
+    ],
+    reorder_urgency: [],
+    demand_trend_by_sku: [{ sku: "TEST-0", points: [{ label: "2026-05", value: 9 }, { label: "2026-06", value: 12 }] }]
+  };
   const recommendations = Array.from({ length: 21 }, (_, i) => ({
     sku: "TEST-" + i, product_name: "Sample product " + i, status: "reorder now",
     recommended_order_qty: 12, estimated_order_value: 180, reorder_by_date: "2026-12-18"
@@ -59,10 +71,25 @@ try {
       uploaded = true;
       return reply({});
     }
+    if (url.hostname.endsWith(".amazoncognito.com") && request.isNavigationRequest()) {
+      return route.fulfill({ contentType: "text/html", body: "<p>Identity provider test</p>" });
+    }
     if (url.origin !== api) return route.abort();
     switch (url.pathname) {
       case "/api/auth/me": return reply({ user: { username: "staff@example.com", role, can_approve_actions: role === "approver" } });
-      case "/api/dashboard": return reply({ kpis: {}, charts: {}, recommendations, fefo: [], waste_risk_alerts: [] });
+      case "/api/products": return reply({ rows: [{ sku: "TEST-0", name: "Sample product 0" }] });
+      case "/api/customers": return reply({ rows: [] });
+      case "/api/dashboard":
+        if (failDashboard) return reply({ detail: "Dashboard unavailable" }, 503);
+        return reply({
+          kpis: { total_inventory_value: empty ? 0 : 100 },
+          charts: empty ? { ...chart, inventory_by_expiration_bucket: [] } : chart,
+          recommendations: empty ? [] : recommendations, fefo: [], waste_risk_alerts: []
+        });
+      case "/api/query": return reply({
+        template: "reorder_queue", safe_query_mode: "approved", explanation: "Review pending orders.",
+        columns: ["sku"], rows: [{ sku: "TEST-0" }]
+      });
       case "/api/action-reviews":
         if (request.method() === "GET") {
           if (!url.searchParams.has("cursor")) return reply({ rows: [], next_cursor: "another::action+key" });
@@ -101,14 +128,68 @@ try {
   }
   await page.goto(base + "/actions/?from=review");
   await page.waitForURL(url => url.pathname.startsWith("/login") && url.searchParams.get("next") === "/actions/?from=review");
-  await page.getByLabel("Email", { exact: true }).waitFor();
-  for (const width of [390, 768, 1440]) await checkLayout("login", width);
-  await page.getByRole("button", { name: "Enter workspace" }).click();
+  await page.getByLabel("Work email", { exact: true }).waitFor();
+  assert.equal(await page.locator("form").getAttribute("method"), "post");
+  assert.equal(await page.locator('form input[name]').count(), 0);
+  for (const width of [320, 390, 768, 1440]) await checkLayout("login", width);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByText("Enter your work email.").waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), "username");
   await page.getByRole("button", { name: "Show password" }).click();
   assert.equal(await page.locator("#password").getAttribute("type"), "text");
+  assert.ok(await page.locator('img[src$="harbor.webp"]').evaluate(el => el.naturalWidth > 0));
+  for (const [name, path] of [["Forgot password?", "/forgotPassword"], ["Company sign-in", "/oauth2/authorize"]]) {
+    await page.getByRole("button", { name }).click();
+    await page.waitForURL(url => url.pathname === path);
+    const url = new URL(page.url());
+    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    assert.ok(url.searchParams.get("state"));
+    assert.ok(url.searchParams.get("code_challenge"));
+    await page.goto(base + "/login/");
+  }
   await page.evaluate(() => localStorage.setItem("stocksense_access_token", "test-session"));
+  await page.goto(base);
+  await page.getByRole("heading", { name: "Inventory overview" }).waitFor();
+  await page.getByText("50% of inventory").waitFor();
+  const detail = page.locator("#selected-action");
+  await detail.getByText("Monthly demand").waitFor();
+  await page.getByRole("button", { name: "Urgent 0" }).click();
+  await page.getByText("No actions at this priority.").waitFor();
+  assert.equal(await detail.count(), 0);
+  await page.getByRole("button", { name: "High 21" }).click();
+  for (const width of [1440, 1024, 768, 390, 320]) await checkLayout("overview", width);
+  const second = page.locator('button[aria-controls="selected-action"]').nth(1);
+  await second.click();
+  await detail.getByText("Sample product 1").waitFor();
+  await page.waitForFunction(() => document.activeElement.id === "selected-action");
+  await detail.getByRole("button", { name: "Back to actions" }).click();
+  assert.ok(await second.evaluate(el => el === document.activeElement));
+  await detail.getByRole("link", { name: "Review recommendation" }).click();
+  await page.locator(".planner-review-card.highlight").getByText("TEST-1", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement.matches(".planner-review-card.highlight"));
+  await page.goto(base);
+  const exportReport = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export report" }).click();
+  assert.match(await readFile(await (await exportReport).path(), "utf8"), /21 priority actions/);
+  await page.getByRole("button", { name: "Open account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".global-search-trigger").click();
+  await page.getByRole("dialog").getByRole("textbox").fill("TEST-0");
+  await page.getByRole("dialog").getByText("TEST-0").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("main").getByRole("link", { name: "Ask StockSense", exact: true }).click();
+  await page.getByRole("button", { name: /Which inventory expires/ }).click();
+  await page.getByRole("button", { name: "Ask StockSense" }).click();
+  await page.getByText("Review pending orders.").waitFor();
+  failDashboard = true;
+  empty = true;
+  await page.goto(base);
+  await page.getByRole("button", { name: "Try again" }).waitFor();
+  failDashboard = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByText("No inventory actions to review.").waitFor();
+  empty = false;
   await page.goto(base + "/actions/");
   const first = page.locator(".planner-review-card").first();
   await first.waitFor();
@@ -165,7 +246,7 @@ try {
   assert.equal(committed, 1);
   assert.ok(await page.getByRole("button", { name: "Preview file" }).isDisabled());
   assert.deepEqual(errors, []);
-  console.log("Browser checks passed: session, keyboard, responsive layout, queue, CSV, conflict, viewer, import.");
+  console.log("Browser checks passed: session, recovery, keyboard, responsive layout, metrics, selection, reports, search, query, retry, queue, CSV, conflict, viewer, import.");
 } finally {
   await browser?.close();
   server.close();

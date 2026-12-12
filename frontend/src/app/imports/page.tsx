@@ -658,8 +658,8 @@ export default function ImportsPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>File Imports</h1>
-          <p>Products, lots, orders, customers, and inbound shipments.</p>
+          <h1>Imports</h1>
+          <p>Upload CSV or Excel files and review the results for each dataset.</p>
         </div>
         <div className="toolbar">
           <button className="button secondary" type="button" onClick={loadHistory} disabled={historyLoading}>
@@ -684,7 +684,7 @@ export default function ImportsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Data Status</h2>
+            <h2>Dataset status</h2>
           </div>
         </div>
         <div className="checklist-grid">
@@ -692,7 +692,7 @@ export default function ImportsPage() {
             <div className={`checklist-item checklist-${item.status}`} key={item.entity}>
               <span>{checklistIcon(item.status)}</span>
               <div>
-                <h3>{item.label}</h3>
+                <h3><a className="table-link" href={`#${item.entity}`}>{item.label}</a></h3>
                 <p>{item.message}</p>
                 <small>
                   {item.rows_imported ? `${item.rows_imported.toLocaleString()} rows` : "Waiting for upload"}
@@ -706,15 +706,16 @@ export default function ImportsPage() {
       </section>
 
       <section className="panel">
+        <div className="panel-header"><h2>Import files</h2></div>
         {Object.entries(columns).map(([entity, required]) => {
           const preview = previews[entity];
           const missing = missingMappings(entity);
           return (
-          <div className="upload-row" key={entity}>
-            <label className="upload-file-label" htmlFor={`import-file-${entity}`}>
-              <strong>{entity.replaceAll("_", " ")}</strong>
-              <p>{required.join(", ")}</p>
-            </label>
+          <div className="upload-row" id={entity} key={entity}>
+            <div className="upload-file-label">
+              <label htmlFor={`import-file-${entity}`}><strong>{entity.replaceAll("_", " ")}</strong></label>
+              <details><summary>Required fields ({required.length})</summary><p>{required.join(", ")}</p></details>
+            </div>
             <input
               id={`import-file-${entity}`}
               className="input"
@@ -753,7 +754,7 @@ export default function ImportsPage() {
               <div className="mapping-panel">
                 <div className="panel-header">
                   <div>
-                    <h3>Mapping Preview</h3>
+                    <h3>Mapping preview</h3>
                     <p>{preview.row_count_estimate.toLocaleString()} rows detected from {preview.filename}.</p>
                   </div>
                   <button
@@ -817,7 +818,7 @@ export default function ImportsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Import History And Validation</h2>
+            <h2>Import history and validation</h2>
           </div>
         </div>
         {historyError ? <div className="message error">{historyError}</div> : null}
@@ -832,7 +833,7 @@ export default function ImportsPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2>Validation Errors To Fix</h2>
+              <h2>Validation errors</h2>
             </div>
           </div>
           <div className="validation-list">
@@ -854,7 +855,7 @@ export default function ImportsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Audit Trail</h2>
+            <h2>Audit trail</h2>
           </div>
           <button className="button secondary" type="button" onClick={loadAudit} disabled={auditLoading}>
             <ShieldCheck size={17} />

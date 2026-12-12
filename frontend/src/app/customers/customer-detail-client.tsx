@@ -116,7 +116,7 @@ export function CustomerDetailClient() {
       <section className="grid-2">
         <div className="panel">
           <div className="panel-header">
-            <h2>Monthly Demand</h2>
+            <h2>Monthly demand</h2>
           </div>
           <BarChart data={detail.monthly_trend} labelKey="label" valueKey="value" />
         </div>

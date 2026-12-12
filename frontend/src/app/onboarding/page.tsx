@@ -98,8 +98,8 @@ export default function OnboardingPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Data Setup</h1>
-          <p>Connect the five operating files needed for trustworthy inventory, reorder, and waste-risk decisions.</p>
+          <h1>Data setup</h1>
+          <p>Prepare products, inventory lots, orders, customers and inbound shipments.</p>
         </div>
         <div className="toolbar">
           <Link className="button" href="/imports">
@@ -108,7 +108,7 @@ export default function OnboardingPage() {
           </Link>
           <Link className="button secondary" href="/query">
             <Search size={17} />
-            Ask StockSense AI
+            Ask StockSense
           </Link>
           {IS_DEMO_MODE ? (
             <a className="button secondary" href="/sample_data/ottogi_demo/products.csv" download>
@@ -144,7 +144,7 @@ export default function OnboardingPage() {
           <span className="insight-icon waste">
             <ShieldCheck size={18} />
           </span>
-          <h2>Workspace Controls</h2>
+          <h2>Workspace controls</h2>
           <p>Preview mappings, validate rows, and retain an audit trail before trusting the recommendations.</p>
         </div>
       </section>
@@ -152,7 +152,7 @@ export default function OnboardingPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Dataset Readiness</h2>
+            <h2>Dataset readiness</h2>
             <p>StockSense needs product master, lot-level inventory, customers, orders, and inbound supply.</p>
           </div>
         </div>
@@ -161,7 +161,7 @@ export default function OnboardingPage() {
             <div className={`checklist-item checklist-${item.status}`} key={item.entity}>
               <span>{item.status === "complete" ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}</span>
               <div>
-                <h3>{item.label}</h3>
+                <h3><Link className="table-link" href={`/imports/#${item.entity}`}>{item.label}</Link></h3>
                 <p>{item.message}</p>
                 <small>
                   {item.rows_imported ? `${item.rows_imported.toLocaleString()} rows imported` : "Waiting for upload"}
@@ -178,7 +178,7 @@ export default function OnboardingPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>Operating Workflow</h2>
+              <h2>Workflow</h2>
               <p>The fastest path from files to a weekly operations review.</p>
             </div>
           </div>
@@ -191,7 +191,7 @@ export default function OnboardingPage() {
                 "Act",
                 "Open the priority queue to review reorder, FEFO (First Expired, First Out), and waste-risk decisions."
               ],
-              ["4", "Explain", "Use the query page to ask natural-language questions over the refreshed views."]
+              ["4", "Explain", "Ask StockSense about the latest orders and inventory."]
             ].map(([step, title, body]) => (
               <div className="pilot-step" key={step}>
                 <span>{step}</span>
@@ -207,7 +207,7 @@ export default function OnboardingPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2>Import Contract</h2>
+              <h2>Required columns</h2>
               <p>Fields expected from ERP exports or operating spreadsheets.</p>
             </div>
           </div>
@@ -228,10 +228,9 @@ export default function OnboardingPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Next Evaluation Step</h2>
+            <h2>Review recommendations</h2>
             <p>
-              Once the five files are loaded, a planner should be able to validate recommended buys, expiring-lot
-              actions, and stockout risks without engineering help.
+              After importing your data, check suggested orders, expiring lots and stockout risks.
             </p>
           </div>
           <div className="toolbar">
@@ -251,7 +250,7 @@ export default function OnboardingPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2>Demo Files</h2>
+              <h2>Demo files</h2>
               <p>Download the sample dataset used in this demo environment.</p>
             </div>
           </div>

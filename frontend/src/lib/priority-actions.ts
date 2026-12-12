@@ -5,6 +5,19 @@ function money(value: unknown): string {
   return number > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(number) : "—";
 }
 
+export function actionKey(row: Record<string, unknown>): string {
+  return [
+    row.priority,
+    row.action_type,
+    row.sku,
+    row.warehouse,
+    row.lot_id || "sku",
+    row.due_date
+  ]
+    .map((value) => String(value || ""))
+    .join("::");
+}
+
 function label(row: Record<string, unknown>): string {
   return [row.sku, row.product_name].filter(Boolean).join(" - ");
 }

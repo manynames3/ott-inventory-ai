@@ -177,8 +177,8 @@ export default function UsersPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>User Management</h1>
-          <p>Invite workspace users, assign roles, reset passwords, and disable access from the app.</p>
+          <h1>User access</h1>
+          <p>Manage invitations, roles, and account access.</p>
         </div>
         <div className="toolbar">
           <button className="button secondary" type="button" onClick={load} disabled={loading || saving}>
@@ -254,7 +254,7 @@ export default function UsersPage() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Invite User</h2>
+                  <h2>Invite user</h2>
                   <p>Create a workspace account and assign initial access.</p>
                 </div>
               </div>
@@ -300,7 +300,7 @@ export default function UsersPage() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Role Policy</h2>
+                  <h2>Role policy</h2>
                   <p>Use the lowest role that matches the internal workflow.</p>
                 </div>
               </div>
@@ -328,7 +328,7 @@ export default function UsersPage() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2>Workspace Users</h2>
+                <h2>Workspace users</h2>
                 <p>{loading ? "Loading workspace users." : `${users.length.toLocaleString()} accounts loaded.`}</p>
               </div>
             </div>

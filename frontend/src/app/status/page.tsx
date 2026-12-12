@@ -94,7 +94,7 @@ export default function StatusPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>System Status</h1>
+          <h1>System status</h1>
           <p>Operational checks for frontend mode, backend reachability, login, imports, monitoring, and AI fallback.</p>
         </div>
         <div className="toolbar">
@@ -225,7 +225,7 @@ export default function StatusPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Retention And SIEM</h2>
+            <h2>Retention and monitoring</h2>
             <p>Runtime policy values reported by the backend for audit, import, and raw-upload handling.</p>
           </div>
         </div>
@@ -288,7 +288,7 @@ export default function StatusPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Monitoring Summary</h2>
+            <h2>Monitoring summary</h2>
             <p>Last 24 hours: API errors, import failures, slow jobs, and failed AI calls.</p>
           </div>
         </div>
@@ -329,7 +329,7 @@ export default function StatusPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Current Runtime Shape</h2>
+            <h2>Service configuration</h2>
             <p>
               This workspace is optimized for low idle cost: static frontend, serverless API, private raw-file storage,
               and materialized operational views for fast natural-language answers.

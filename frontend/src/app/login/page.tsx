@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
+import { ArrowRight, Building2, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, UserRound } from "lucide-react";
 
 import {
   completeCognitoLoginFromUrl,
@@ -11,15 +11,18 @@ import {
   IS_DEMO_MODE,
   login,
   loginWithCognitoPassword,
-  startCognitoLogin
+  startCognitoLogin,
+  WORKSPACE_NAME
 } from "@/lib/api";
+
+import styles from "./login.module.css";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [companyLoading, setCompanyLoading] = useState(false);
+  const [redirect, setRedirect] = useState<"login" | "recover" | null>(null);
   const [cognitoCallbackLoading, setCognitoCallbackLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
@@ -36,7 +39,13 @@ export default function LoginPage() {
       window.location.replace(nextPath);
       return;
     }
-    if (!params.get("code")) return;
+    if (!params.get("code")) {
+      if (params.has("error")) {
+        const timer = window.setTimeout(() => setError("Company sign-in was interrupted. Please try again."), 0);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
     let active = true;
     const loadingTimer = window.setTimeout(() => {
       if (active) setCognitoCallbackLoading(true);
@@ -60,10 +69,11 @@ export default function LoginPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const normalizedUsername = username.trim();
     const nextErrors: { username?: string; password?: string } = {};
     if (!normalizedUsername) {
-      nextErrors.username = "Enter your work email.";
+      nextErrors.username = IS_COGNITO_AUTH ? "Enter your work email." : "Enter your username.";
     } else if (IS_COGNITO_AUTH && !/^\S+@\S+\.\S+$/.test(normalizedUsername)) {
       nextErrors.username = "Enter a valid email address.";
     }
@@ -90,187 +100,94 @@ export default function LoginPage() {
     }
   }
 
-  async function signInWithCognito() {
+  async function companySignIn(flow: "login" | "recover") {
     setError(null);
-    setCompanyLoading(true);
+    setRedirect(flow);
     try {
-      await startCognitoLogin(nextPath);
+      await startCognitoLogin(nextPath, flow);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Secure sign-in is not configured.");
-      setCompanyLoading(false);
+      setRedirect(null);
     }
   }
 
-  if (IS_DEMO_MODE) {
-    return (
-      <section className="auth-hero" aria-labelledby="demo-heading">
-        <div className="auth-copy">
-          <img className="auth-logo" src="/assets/stocksense-ottogi-logo.svg" alt="" />
-          <h1 id="demo-heading">StockSense demo</h1>
-          <p>This workspace uses sample inventory. No account is required.</p>
-          <a className="button" href={nextPath}>Open demo workspace</a>
-        </div>
-      </section>
-    );
-  }
+  const busy = loading || Boolean(redirect) || cognitoCallbackLoading;
+  const workspace = /workspace$/i.test(WORKSPACE_NAME) ? WORKSPACE_NAME : WORKSPACE_NAME + " workspace";
 
   return (
-    <>
-      <section className="auth-hero" aria-labelledby="login-heading">
-        <div className="auth-copy">
-          <img className="auth-logo" src="/assets/stocksense-ottogi-logo.svg" alt="" aria-hidden="true" />
-          <div>
-            <h1 id="login-heading">Welcome back</h1>
-            <p>Sign in to your StockSense workspace to review inventory risk, planner actions, and operational reports.</p>
-          </div>
-          <div className="auth-assurance">
-            <span>
-              <ShieldCheck size={17} />
-              Workspace-managed access
-            </span>
-            <span>
-              <CheckCircle2 size={17} />
-              Role-based approvals
-            </span>
-          </div>
-        </div>
-
-        <form className="auth-card auth-form" onSubmit={submit} noValidate aria-busy={loading || companyLoading || cognitoCallbackLoading}>
-          {IS_COGNITO_AUTH ? (
-            <>
-              <div className="auth-card-header">
-                <p>Workspace sign-in</p>
-                <h2>Continue with your work email</h2>
-                <span>Use the email and password assigned by your workspace admin.</span>
-              </div>
-              <div className="form-grid auth-field-grid">
-                <label htmlFor="username">Email</label>
-                <input
-                  id="username"
-                  className="input"
-                  type="email"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(event) => {
+    <main className={styles.scene}>
+      <img className={styles.art} src="/assets/harbor.webp" alt="" fetchPriority="high" />
+      <div className={styles.brand}>
+        <img className="auth-logo" src="/assets/stocksense-ottogi-logo.svg" alt="" />
+        <strong>StockSense <span>AI</span></strong>
+      </div>
+      <section aria-labelledby="login-heading">
+        <h1 id="login-heading">{IS_DEMO_MODE ? "StockSense demo" : "Sign in"}</h1>
+        {IS_DEMO_MODE ? (
+          <>
+            <p>This workspace uses sample inventory. No account is required.</p>
+            <a className={styles.primary} href={nextPath}>Open demo workspace <ArrowRight size={18} /></a>
+          </>
+        ) : (
+          <>
+            <p>{workspace}</p>
+            <form method="post" onSubmit={submit} noValidate aria-busy={busy}>
+              <label htmlFor="username">{IS_COGNITO_AUTH ? "Work email" : "Username"}</label>
+              <div className={styles.field}>
+                {IS_COGNITO_AUTH ? <Mail size={18} /> : <UserRound size={18} />}
+                <input id="username" type={IS_COGNITO_AUTH ? "email" : "text"}
+                  placeholder={IS_COGNITO_AUTH ? "you@company.com" : undefined}
+                  autoComplete="username" autoCapitalize="none" spellCheck={false} required
+                  value={username} onChange={event => {
                     setUsername(event.target.value);
-                    setFieldErrors((current) => ({ ...current, username: undefined }));
+                    setFieldErrors(current => ({ ...current, username: undefined }));
                   }}
                   aria-invalid={Boolean(fieldErrors.username)}
-                  aria-describedby={fieldErrors.username ? "username-error" : undefined}
-                  required
-                />
-                {fieldErrors.username ? <span className="field-error" id="username-error">{fieldErrors.username}</span> : null}
+                  aria-describedby={fieldErrors.username ? "username-error" : undefined} />
+              </div>
+              {fieldErrors.username && <span className={styles.error} id="username-error">{fieldErrors.username}</span>}
+              <div className={styles.row}>
                 <label htmlFor="password">Password</label>
-                <div className="password-field">
-                  <input
-                    id="password"
-                    className="input"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                      setFieldErrors((current) => ({ ...current, password: undefined }));
-                    }}
-                    aria-invalid={Boolean(fieldErrors.password)}
-                    aria-describedby={fieldErrors.password ? "password-error" : undefined}
-                    required
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    aria-pressed={showPassword}
-                    onClick={() => setShowPassword((current) => !current)}
-                  >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                {IS_COGNITO_AUTH && (
+                  <button type="button" onClick={() => void companySignIn("recover")} disabled={busy}>
+                    {redirect === "recover" ? "Opening recovery..." : "Forgot password?"}
                   </button>
-                </div>
-                {fieldErrors.password ? <span className="field-error" id="password-error">{fieldErrors.password}</span> : null}
+                )}
               </div>
-              {error ? <div className="message error" role="alert">{error}</div> : null}
-              <button
-                className="button auth-primary-button"
-                type="submit"
-                disabled={loading || companyLoading || cognitoCallbackLoading}
-              >
-                {loading || cognitoCallbackLoading ? <LockKeyhole size={17} /> : <LogIn size={17} />}
-                {loading || cognitoCallbackLoading ? "Signing in" : "Enter workspace"}
-                {!loading && !cognitoCallbackLoading ? <ArrowRight className="auth-button-arrow" size={17} /> : null}
-              </button>
-              <div className="auth-secondary-actions single">
-                <button
-                  className="button secondary auth-secondary-button"
-                  type="button"
-                  onClick={signInWithCognito}
-                  disabled={loading || companyLoading || cognitoCallbackLoading}
-                >
-                  {companyLoading ? <LockKeyhole size={16} /> : null}
-                  Company sign-in
-                </button>
-              </div>
-              <p className="auth-fine-print">
-                First time signing in or forgot your password? Use company sign-in.
-              </p>
-            </>
-          ) : (
-            <>
-            <div className="auth-card-header">
-              <p>Secure sign-in</p>
-              <h2>Continue with your workspace account</h2>
-            </div>
-            <div className="form-grid auth-field-grid">
-              <label htmlFor="username">Username</label>
-              <input
-                id="username"
-                className="input"
-                autoComplete="username"
-                value={username}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                  setFieldErrors((current) => ({ ...current, username: undefined }));
-                }}
-                aria-invalid={Boolean(fieldErrors.username)}
-                aria-describedby={fieldErrors.username ? "username-error" : undefined}
-                required
-              />
-              {fieldErrors.username ? <span className="field-error" id="username-error">{fieldErrors.username}</span> : null}
-              <label htmlFor="password">Password</label>
-              <div className="password-field">
-                <input
-                  id="password"
-                  className="input"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => {
+              <div className={styles.field}>
+                <LockKeyhole size={18} />
+                <input id="password" type={showPassword ? "text" : "password"}
+                  autoComplete="current-password" required value={password} onChange={event => {
                     setPassword(event.target.value);
-                    setFieldErrors((current) => ({ ...current, password: undefined }));
+                    setFieldErrors(current => ({ ...current, password: undefined }));
                   }}
                   aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? "password-error" : undefined}
-                  required
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((current) => !current)}
-                >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  aria-describedby={fieldErrors.password ? "password-error" : undefined} />
+                <button type="button" aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword} onClick={() => setShowPassword(current => !current)}>
+                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                 </button>
               </div>
-              {fieldErrors.password ? <span className="field-error" id="password-error">{fieldErrors.password}</span> : null}
-            </div>
-            {error ? <div className="message error" role="alert">{error}</div> : null}
-            <button className="button auth-primary-button" type="submit" disabled={loading}>
-              {loading ? <LockKeyhole size={17} /> : <LogIn size={17} />}
-              Sign in
-            </button>
-            </>
-          )}
-        </form>
+              {fieldErrors.password && <span className={styles.error} id="password-error">{fieldErrors.password}</span>}
+              {error && <div className="message error" role="alert">{error}</div>}
+              <button className={styles.primary} type="submit" disabled={busy}>
+                {loading || cognitoCallbackLoading
+                  ? <>Signing in <LoaderCircle className="spin" size={18} /></>
+                  : <>Sign in <ArrowRight size={18} /></>}
+              </button>
+              {IS_COGNITO_AUTH && (
+                <>
+                  <div className={styles.divider}>or</div>
+                  <button type="button" className={styles.company} disabled={busy} onClick={() => void companySignIn("login")}>
+                    <Building2 size={19} /> {redirect === "login" ? "Opening company sign-in..." : "Company sign-in"}
+                  </button>
+                </>
+              )}
+            </form>
+          </>
+        )}
       </section>
-
-    </>
+      {!IS_DEMO_MODE && <footer><b>Need access?</b> Contact your workspace admin.</footer>}
+    </main>
   );
 }

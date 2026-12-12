@@ -11,7 +11,7 @@ export const IS_INTERNAL_ENV = APP_ENV === "internal" || APP_ENV === "production
 export const SHOW_DEMO_BANNER =
   (process.env.NEXT_PUBLIC_SHOW_DEMO_BANNER || (IS_DEMO_MODE ? "true" : "false")) === "true";
 export const WORKSPACE_NAME =
-  process.env.NEXT_PUBLIC_WORKSPACE_NAME || (IS_DEMO_MODE ? "Ottogi operations demo" : "Internal operations workspace");
+  process.env.NEXT_PUBLIC_WORKSPACE_NAME || (IS_DEMO_MODE ? "Ottogi operations demo" : "Ottogi Operations");
 
 const COGNITO_DOMAIN = (
   process.env.NEXT_PUBLIC_COGNITO_DOMAIN || "https://ott-inventory-ai-mvp-636305658578.auth.us-west-2.amazoncognito.com"
@@ -423,7 +423,7 @@ export function safeLocalPath(value: string | null | undefined): string {
   return url.pathname + url.search + url.hash;
 }
 
-export async function startCognitoLogin(nextPath = "/"): Promise<void> {
+export async function startCognitoLogin(nextPath = "/", flow: "login" | "recover" = "login"): Promise<void> {
   if (!COGNITO_DOMAIN || !COGNITO_CLIENT_ID) {
     throw new Error("Secure sign-in is not configured.");
   }
@@ -443,7 +443,7 @@ export async function startCognitoLogin(nextPath = "/"): Promise<void> {
     code_challenge: challenge,
     state
   });
-  const authorize = new URL("/oauth2/authorize", COGNITO_DOMAIN);
+  const authorize = new URL(flow === "recover" ? "/forgotPassword" : "/oauth2/authorize", COGNITO_DOMAIN);
   authorize.search = params.toString();
   window.location.assign(authorize.href);
 }

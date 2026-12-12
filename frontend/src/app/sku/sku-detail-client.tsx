@@ -186,13 +186,13 @@ export function SkuDetailClient() {
       <section className="grid-2">
         <div className="panel">
           <div className="panel-header">
-            <h2>Demand Trend</h2>
+            <h2>Demand trend</h2>
           </div>
           <MultiLineChart series={detail.demand_trend} />
         </div>
         <div className="panel">
           <div className="panel-header">
-            <h2>Forecast Models</h2>
+            <h2>Forecast models</h2>
           </div>
           <BarChart data={modelRows} labelKey="model" valueKey="daily_demand" />
           <p>{detail.forecast.trend}</p>
@@ -202,14 +202,14 @@ export function SkuDetailClient() {
 
       <section className="panel">
         <div className="panel-header">
-          <h2>Forecast Horizons</h2>
+          <h2>Forecast horizons</h2>
         </div>
         <DataTable columns={["horizon_days", "forecast_quantity", "daily_demand"]} rows={detail.forecast.horizons} />
       </section>
 
       <section className="panel sku-reorder-actions-panel">
         <div className="panel-header">
-          <h2>Reorder Actions</h2>
+          <h2>Reorder actions</h2>
         </div>
         <SkuReorderActions rows={detail.reorder_recommendations} />
       </section>
@@ -217,7 +217,7 @@ export function SkuDetailClient() {
       <section className="grid-2">
         <div className="panel">
           <div className="panel-header">
-            <h2>Inventory Lots</h2>
+            <h2>Inventory lots</h2>
           </div>
           <DataTable
             columns={[
@@ -233,7 +233,7 @@ export function SkuDetailClient() {
         </div>
         <div className="panel">
           <div className="panel-header">
-            <h2>FEFO</h2>
+            <h2>First-expiring lots</h2>
           </div>
           <DataTable
             columns={["warehouse", "ship_first_lot", "expiration_date", "risk_bucket", "suggested_action", "reason"]}
@@ -244,7 +244,7 @@ export function SkuDetailClient() {
 
       <section className="panel">
         <div className="panel-header">
-          <h2>Inbound Shipments</h2>
+          <h2>Inbound shipments</h2>
         </div>
         <DataTable columns={["shipment_id", "quantity", "eta_date", "origin", "status"]} rows={detail.inbound_shipments} />
       </section>

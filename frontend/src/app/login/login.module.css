@@ -1,0 +1,110 @@
+.scene {
+  position: relative;
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100svh;
+  padding: 130px 0 120px;
+  background: #f6f7f4;
+  color: #122f2d;
+  text-rendering: auto;
+  -webkit-font-smoothing: auto;
+  font: 15px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+
+.art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 95%;
+  height: 100%;
+  object-fit: fill;
+  mask-image: linear-gradient(to right, transparent 8%, #0001 28%, #000 47%);
+  z-index: -1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 22px;
+  position: absolute;
+  left: 5%;
+  top: 5%;
+}
+
+.brand img { width: 42px; height: 42px; border-radius: 10px; }
+.brand span { color: #11756c; }
+.scene section { width: min(390px, 40%); margin-left: 10.5%; }
+.scene h1 { margin: 0; font-size: 42px; font-weight: 660; line-height: 1.16; }
+.scene section > p { font-size: 17px; color: #596a67; line-height: 1.45; margin: 12px 0 36px; overflow-wrap: anywhere; }
+.scene label { font-weight: 590; font-size: 14px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 22px; }
+.scene button { cursor: pointer; }
+.scene button:disabled { opacity: .75; cursor: wait; }
+.row button, .field button { display: grid; place-items: center; border: none; padding: 0; background: none; color: inherit; }
+.row button, .scene footer b { color: #066b61; font-size: inherit; font-weight: 570; }
+.row button { margin: -9px 0; padding: 9px 0; font-size: 14px; }
+.row button:hover { text-decoration: underline; }
+
+.field, .scene .primary, .scene .company {
+  display: flex;
+  align-items: center;
+  border: 1px solid #b9c9c4;
+  background: #fffffff5;
+  padding: 0 15px;
+  border-radius: 8px;
+  height: 50px;
+  gap: 11px;
+}
+
+.field { margin: 10px 0 0; color: #627472; }
+.field:focus-within { border-color: var(--teal); outline: 3px solid #00695c25; }
+.field:has([aria-invalid="true"]) { border-color: var(--danger); }
+.field svg { flex: none; }
+.field input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: #122f2d; outline: none; }
+.field input::placeholder { color: #637371; }
+.field button { min-width: 44px; height: 44px; margin-right: -13px; border-radius: 6px; }
+.field button:hover { color: var(--teal); }
+.error { display: block; margin-top: 6px; color: var(--danger); font-size: 14px; }
+.scene :global(.message) { margin-top: 15px; line-height: 1.45; }
+
+.scene .primary, .scene .company {
+  font-weight: 600;
+  font-size: 16px;
+  color: #163e39;
+  justify-content: center;
+  text-align: center;
+  width: 100%;
+  min-height: 51px;
+}
+
+.scene .primary { background: #00695c; border-color: #00695c; color: white; margin-top: 28px; }
+.scene .primary:hover:not(:disabled) { background: #005449; }
+.scene .company:hover:not(:disabled) { background: #e7f3ef; border-color: #7faba2; }
+.divider { margin: 21px 0; color: #586a66; display: flex; align-items: center; gap: 15px; font-size: 14px; }
+.divider::before, .divider::after { content: ""; height: 1px; background: #d4dcd8; flex: 1; }
+.scene footer { position: absolute; left: 5%; bottom: 5%; font-size: 14px; color: #51605f; }
+
+@media (min-width: 761px) and (max-aspect-ratio: 5/4) {
+  .scene section { margin-left: 6%; width: min(390px, 44%); }
+  .art { object-fit: cover; object-position: 75% center; mask-image: linear-gradient(to right, transparent 46%, #000 72%); }
+}
+
+@media (max-width: 760px) {
+  .scene { display: block; padding: 0 26px 230px; }
+  .brand, .scene section, .scene footer { position: static; width: 100%; max-width: 420px; margin: 0 auto; }
+  .brand { font-size: 20px; padding-top: 30px; }
+  .brand img { width: 37px; height: 37px; }
+  .scene section { margin-top: 49px; }
+  .scene h1 { font-size: 34px; }
+  .scene section > p { font-size: 16px; margin: 8px 0 27px; }
+  .field, .scene .primary, .scene .company { height: 48px; min-height: 48px; }
+  .field { margin-top: 9px; }
+  .field input { font-size: 16px; }
+  .row { margin-top: 21px; }
+  .scene .primary { margin-top: 26px; }
+  .divider { margin: 16px 0; }
+  .art { height: 275px; bottom: 0; top: auto; width: 115%; object-fit: cover; object-position: right 30%; mask-image: linear-gradient(transparent 10%, #000 45%); }
+  .scene footer { margin-top: 23px; font-size: 13px; text-align: center; }
+}

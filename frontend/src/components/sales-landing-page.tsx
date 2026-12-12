@@ -118,7 +118,7 @@ function StockSenseBrand() {
         aria-hidden="true"
       />
       <span className="sales-ref-brand-type">
-        <strong>StockSense AI</strong>
+        <strong>StockSense <span>AI</span></strong>
         <small>오뚜기 운영 파일럿</small>
       </span>
     </span>
@@ -147,10 +147,9 @@ export function SalesLandingPage() {
         <section className="sales-ref-hero" aria-labelledby="sales-hero-title">
           <img
             className="sales-ref-hero-visual"
-            src="/assets/stocksense-platform-preview-dark.svg"
-            alt="오뚜기형 가져오기 검증, 품절 위험, FEFO 로트 우선순위, 자연어 질의 결과를 보여주는 StockSense AI 플랫폼 미리보기"
+            src="/assets/harbor.webp"
+            alt=""
           />
-          <div className="sales-ref-hero-overlay" />
           <div className="sales-ref-hero-content">
             <h1 id="sales-hero-title">
               맛과 품질을 가장 소중히 생각하는 재고 AI.

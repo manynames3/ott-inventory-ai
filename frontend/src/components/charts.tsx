@@ -2,7 +2,7 @@ import { useId } from "react";
 
 import type { ChartPoint } from "@/lib/api";
 
-const palette = ["#0f766e", "#b45309", "#2563eb", "#be123c", "#4d7c0f", "#7c3aed"];
+const palette = ["#0d7267", "#c26a35", "#4266a2", "#b44242", "#637f27", "#73599c"];
 
 export function BarChart({
   data,
@@ -32,7 +32,7 @@ export function BarChart({
               <div
                 className="bar-fill"
                 style={{
-                  width: `${Math.max(4, (value / max) * 100)}%`,
+                  width: `${Math.max(0, (value / max) * 100)}%`,
                   backgroundColor: palette[index % palette.length]
                 }}
                 aria-hidden="true"

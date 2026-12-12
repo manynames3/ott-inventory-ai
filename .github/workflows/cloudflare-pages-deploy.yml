@@ -50,7 +50,7 @@ jobs:
         env:
           NEXT_PUBLIC_DEMO_MODE: "false"
           NEXT_PUBLIC_APP_ENV: "internal"
-          NEXT_PUBLIC_WORKSPACE_NAME: ${{ vars.NEXT_PUBLIC_WORKSPACE_NAME || 'Internal operations workspace' }}
+          NEXT_PUBLIC_WORKSPACE_NAME: ${{ vars.NEXT_PUBLIC_WORKSPACE_NAME || 'Ottogi Operations' }}
           NEXT_PUBLIC_ENABLE_DEMO_LOGIN: "false"
           NEXT_PUBLIC_SHOW_DEMO_BANNER: "false"
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://3eorxcthij.execute-api.us-west-2.amazonaws.com' }}

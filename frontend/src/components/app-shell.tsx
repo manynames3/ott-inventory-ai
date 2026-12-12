@@ -3,13 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  BarChart3,
+  ChartColumn,
+  ChartNoAxesCombined,
+  ChevronDown,
   ChevronRight,
-  ClipboardCheck,
-  FileText,
+  Database,
+  History,
+  Import,
+  LayoutDashboard,
   ListChecks,
   LockKeyhole,
   LogIn,
@@ -19,8 +23,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
-  UploadCloud,
+  Warehouse,
   Users,
   X
 } from "lucide-react";
@@ -54,52 +57,38 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Operations",
     items: [
-      { href: "/", label: "Overview", icon: BarChart3 },
+      { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/actions", label: "Priority actions", icon: ListChecks },
-      { href: "/validation", label: "Forecast quality", icon: TrendingUp }
+      { href: "/validation", label: "Forecast quality", icon: ChartNoAxesCombined }
     ]
   },
   {
     label: "Data",
     items: [
-      { href: "/onboarding", label: "Data setup", icon: ClipboardCheck },
-      { href: "/imports", label: "Imports", icon: UploadCloud }
+      { href: "/onboarding", label: "Data setup", icon: Database },
+      { href: "/imports", label: "Imports", icon: Import }
     ]
   },
   {
     label: "Insights",
     items: [
       { href: "/query", label: "Ask StockSense", icon: Sparkles },
-      { href: "/reports", label: "Reports", icon: FileText },
-      { href: "/audit", label: "Audit trail", icon: ShieldCheck }
+      { href: "/reports", label: "Reports", icon: ChartColumn },
+      { href: "/audit", label: "Audit trail", icon: History }
     ]
   },
   {
     label: "Workspace",
     items: [
       { href: "/status", label: "System status", icon: Activity },
+      { href: "/security", label: "Security", icon: ShieldCheck },
       { href: "/admin", label: "Settings", icon: Settings, adminOnly: true },
       { href: "/users", label: "User access", icon: Users, adminOnly: true }
     ]
   }
 ];
 
-const routeTitles: Record<string, string> = {
-  "/": "Overview",
-  "/actions": "Priority actions",
-  "/validation": "Forecast quality",
-  "/onboarding": "Data setup",
-  "/imports": "Imports",
-  "/query": "Ask StockSense",
-  "/reports": "Reports",
-  "/audit": "Audit trail",
-  "/status": "System status",
-  "/security": "Security and data handling",
-  "/admin": "Workspace settings",
-  "/users": "User access",
-  "/sku": "SKU detail",
-  "/customers": "Customer detail"
-};
+export const ActionCountContext = createContext<(count: number | null) => void>(() => {});
 
 function displayName(username?: string) {
   if (!username) return "Workspace user";
@@ -160,7 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [isAdmin]
   );
   const visibleNavItems = useMemo(() => visibleNavGroups.flatMap((group) => group.items), [visibleNavGroups]);
-  const pageTitle = Object.entries(routeTitles).find(([href]) => matchesPath(pathname, href))?.[1] || "StockSense AI";
+  const [actionCount, setActionCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (isMarketingPage || isAuthPage) return;
@@ -310,10 +299,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="sidebar-header">
             <Link href="/" className="brand app-brand-lockup" onClick={() => setSidebarOpen(false)}>
               <img className="app-brand-mark" src="/assets/stocksense-ottogi-logo.svg" alt="" aria-hidden="true" />
-              <span>
-                <strong>StockSense AI</strong>
-                <small>{WORKSPACE_NAME}</small>
-              </span>
+              <strong>StockSense <span>AI</span></strong>
             </Link>
             <button className="sidebar-close" type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}>
               <X size={19} />
@@ -322,7 +308,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="nav-list" aria-label="Primary navigation">
             {visibleNavGroups.map((group) => (
               <div className="nav-group" key={group.label}>
-                <span className="nav-group-label">{group.label}</span>
+                {group.label !== "Operations" && group.label !== "Workspace" && (
+                  <span className="nav-group-label">{group.label}</span>
+                )}
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = matchesPath(pathname, item.href);
@@ -336,16 +324,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                     >
                       <Icon size={18} aria-hidden={true} />
                       <span>{item.label}</span>
+                      {item.href === "/actions" && actionCount !== null && (
+                        <span className="nav-badge">{actionCount.toLocaleString()}</span>
+                      )}
                     </Link>
                   );
                 })}
               </div>
             ))}
           </nav>
-          <footer className="app-shell-footer">
-            <strong>StockSense AI</strong>
-            <span>©2026 SUPREME AI VENTURES LLC</span>
-          </footer>
         </aside>
 
         <div className="app-main">
@@ -362,19 +349,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <Menu size={20} />
               </button>
-              <div>
-                <span>{WORKSPACE_NAME}</span>
-                <strong>{pageTitle}</strong>
-              </div>
+              <Warehouse size={18} aria-hidden="true" />
+              <strong title={WORKSPACE_NAME}>{WORKSPACE_NAME}</strong>
             </div>
 
             <button className="global-search-trigger" type="button" aria-label="Search pages, SKUs, and customers" onClick={() => void openSearch()} aria-keyshortcuts="Meta+K Control+K">
               <Search size={17} aria-hidden="true" />
-              <span>Search pages, SKUs, and customers</span>
-              <kbd>⌘K</kbd>
+              <span className="search-long">Search products, customers or pages</span>
+              <span className="search-short">Search workspace</span>
             </button>
 
-            <div className="account-menu-wrap">
+            <div className="account-menu-wrap" onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setUserMenuOpen(false);
+            }}>
               <button
                 className="account-menu-button"
                 type="button"
@@ -382,11 +369,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-expanded={userMenuOpen}
                 onClick={() => setUserMenuOpen((current) => !current)}
               >
+                <i aria-hidden="true">{initials(username)}</i>
                 <span>
                   <strong>{displayName(username)}</strong>
                   <small>{role.replaceAll("_", " ")}</small>
                 </span>
-                <i aria-hidden="true">{initials(username)}</i>
+                <ChevronDown size={16} aria-hidden="true" />
               </button>
               {userMenuOpen ? (
                 <>
@@ -420,7 +408,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               ) : null}
             </div>
           </header>
-          <main className="content" id="main-content" tabIndex={-1}>{children}</main>
+          <main className="content" id="main-content" tabIndex={-1}>
+            <ActionCountContext.Provider value={setActionCount}>{children}</ActionCountContext.Provider>
+          </main>
         </div>
       </div>
 

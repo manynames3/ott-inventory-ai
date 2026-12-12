@@ -132,7 +132,7 @@ export default function AuditPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Audit Trail</h1>
+          <h1>Audit trail</h1>
           <p>Trace login, import, query, export, and planner-review activity for this workspace.</p>
         </div>
         <div className="toolbar">
@@ -162,7 +162,7 @@ export default function AuditPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Control Evidence</h2>
+            <h2>Controls</h2>
             <p>
               This audit view shows who touched data and recommendations, while StockSense AI
               remains read-only against ERP/WMS.
@@ -180,7 +180,7 @@ export default function AuditPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Recent Audit Events</h2>
+            <h2>Recent audit events</h2>
             <p>Login, upload, import, export, query, monitoring, and approval events from the active backend.</p>
           </div>
         </div>
@@ -195,7 +195,7 @@ export default function AuditPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Planner Review Evidence</h2>
+            <h2>Planner review evidence</h2>
             <p>Current review state for recommended actions, including notes and approval attribution.</p>
           </div>
           <Link className="button secondary" href="/actions">
