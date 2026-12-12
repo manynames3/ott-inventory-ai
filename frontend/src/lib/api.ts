@@ -1,5 +1,3 @@
-import { getDemoGet, getDemoPost } from "@/lib/demo-data";
-
 const HOSTED_API_BASE_URL = "https://3eorxcthij.execute-api.us-west-2.amazonaws.com";
 const RAW_API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || HOSTED_API_BASE_URL;
 
@@ -10,8 +8,6 @@ export const AUTH_MODE = process.env.NEXT_PUBLIC_AUTH_MODE || "cognito";
 export const IS_COGNITO_AUTH = AUTH_MODE === "cognito";
 export const APP_ENV = (process.env.NEXT_PUBLIC_APP_ENV || "production").toLowerCase();
 export const IS_INTERNAL_ENV = APP_ENV === "internal" || APP_ENV === "production";
-export const ENABLE_DEMO_LOGIN =
-  (process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN || (IS_DEMO_MODE && !IS_INTERNAL_ENV ? "true" : "false")) === "true";
 export const SHOW_DEMO_BANNER =
   (process.env.NEXT_PUBLIC_SHOW_DEMO_BANNER || (IS_DEMO_MODE ? "true" : "false")) === "true";
 export const WORKSPACE_NAME =
@@ -36,6 +32,10 @@ export type LoginResponse = {
   token_type: string;
   user: { username: string; tenant_id?: string; role?: string; can_approve_actions?: boolean };
 };
+
+export function canEditWorkspace(role?: string) {
+  return role === "planner" || role === "approver" || role === "admin";
+}
 
 export type AuthMeResponse = {
   user: {
@@ -320,6 +320,7 @@ export type MonitoringSummaryResponse = {
 
 export type ActionReviewRow = {
   action_key: string;
+  revision?: string;
   status: "open" | "accepted" | "dismissed";
   note?: string;
   action_snapshot?: Record<string, unknown>;
@@ -333,6 +334,7 @@ export type ActionReviewRow = {
 
 export type ActionReviewsResponse = {
   rows: ActionReviewRow[];
+  next_cursor?: string | null;
   count: number;
   storage?: "server" | "browser";
 };
@@ -375,10 +377,11 @@ export function clearAuthToken(): void {
 function redirectToLogin(): void {
   if (IS_DEMO_MODE || typeof window === "undefined" || window.location.pathname.startsWith("/login")) return;
   const next = encodeURIComponent(window.location.pathname + window.location.search);
-  window.location.href = `/login?next=${next}`;
+  window.location.replace(new URL(`/login?next=${next}`, window.location.origin).href);
 }
 
 function requireCognitoToken(): void {
+  if (IS_DEMO_MODE) throw new Error("This action requires a live workspace.");
   if (!IS_COGNITO_AUTH || getAuthToken()) return;
   redirectToLogin();
   throw new Error("Login required.");
@@ -413,8 +416,11 @@ function randomString(byteLength = 48): string {
   return base64Url(bytes.buffer);
 }
 
-function safeLocalPath(value: string | null | undefined): string {
-  return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
+export function safeLocalPath(value: string | null | undefined): string {
+  if (!value?.startsWith("/") || value.startsWith("//") || /[\\\s]/.test(value)) return "/";
+  const url = new URL(value, "https://workspace.invalid");
+  if (url.pathname.startsWith("//") || /^\/login(?:\/|$)/i.test(url.pathname)) return "/";
+  return url.pathname + url.search + url.hash;
 }
 
 export async function startCognitoLogin(nextPath = "/"): Promise<void> {
@@ -424,9 +430,9 @@ export async function startCognitoLogin(nextPath = "/"): Promise<void> {
   const verifier = randomString();
   const challenge = base64Url(await sha256(verifier));
   const state = randomString(24);
-  window.localStorage.setItem(COGNITO_CODE_VERIFIER_KEY, verifier);
-  window.localStorage.setItem(COGNITO_STATE_KEY, state);
-  window.localStorage.setItem(COGNITO_NEXT_KEY, safeLocalPath(nextPath));
+  window.sessionStorage.setItem(COGNITO_CODE_VERIFIER_KEY, verifier);
+  window.sessionStorage.setItem(COGNITO_STATE_KEY, state);
+  window.sessionStorage.setItem(COGNITO_NEXT_KEY, safeLocalPath(nextPath));
 
   const params = new URLSearchParams({
     client_id: COGNITO_CLIENT_ID,
@@ -437,7 +443,9 @@ export async function startCognitoLogin(nextPath = "/"): Promise<void> {
     code_challenge: challenge,
     state
   });
-  window.location.href = `${COGNITO_DOMAIN}/oauth2/authorize?${params.toString()}`;
+  const authorize = new URL("/oauth2/authorize", COGNITO_DOMAIN);
+  authorize.search = params.toString();
+  window.location.assign(authorize.href);
 }
 
 export async function completeCognitoLoginFromUrl(): Promise<string | null> {
@@ -446,8 +454,8 @@ export async function completeCognitoLoginFromUrl(): Promise<string | null> {
   const code = params.get("code");
   if (!code) return null;
   const state = params.get("state") || "";
-  const expectedState = window.localStorage.getItem(COGNITO_STATE_KEY) || "";
-  const verifier = window.localStorage.getItem(COGNITO_CODE_VERIFIER_KEY) || "";
+  const expectedState = window.sessionStorage.getItem(COGNITO_STATE_KEY) || "";
+  const verifier = window.sessionStorage.getItem(COGNITO_CODE_VERIFIER_KEY) || "";
   if (!expectedState || state !== expectedState || !verifier) {
     throw new Error("Sign-in could not be verified. Please try again.");
   }
@@ -472,10 +480,10 @@ export async function completeCognitoLoginFromUrl(): Promise<string | null> {
     throw new Error("The sign-in service did not return a valid session.");
   }
   setAuthToken(String(authToken));
-  window.localStorage.removeItem(COGNITO_CODE_VERIFIER_KEY);
-  window.localStorage.removeItem(COGNITO_STATE_KEY);
-  const next = safeLocalPath(window.localStorage.getItem(COGNITO_NEXT_KEY));
-  window.localStorage.removeItem(COGNITO_NEXT_KEY);
+  window.sessionStorage.removeItem(COGNITO_CODE_VERIFIER_KEY);
+  window.sessionStorage.removeItem(COGNITO_STATE_KEY);
+  const next = safeLocalPath(window.sessionStorage.getItem(COGNITO_NEXT_KEY));
+  window.sessionStorage.removeItem(COGNITO_NEXT_KEY);
   window.history.replaceState({}, "", "/login");
   return next;
 }
@@ -522,6 +530,9 @@ async function responseError(response: Response, fallback: string): Promise<Erro
 }
 
 function normalizeRequestError(error: unknown): Error {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return new Error("The request timed out. Refresh to check whether it completed before retrying.");
+  }
   if (error instanceof TypeError) {
     return new Error("Could not reach StockSense. Check your connection and try again.");
   }
@@ -530,21 +541,23 @@ function normalizeRequestError(error: unknown): Error {
 
 async function requestFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    return await fetch(input, { signal: AbortSignal.timeout(30000), ...init });
   } catch (error) {
     throw normalizeRequestError(error);
   }
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  if (IS_DEMO_MODE) {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+    const { getDemoGet } = await import("@/lib/demo-data");
     const demo = getDemoGet(path);
     if (demo) return demo as T;
+    throw new Error("This data is unavailable in the demo workspace.");
   }
   requireCognitoToken();
 
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await requestFetch(`${API_BASE_URL}${path}`, {
       cache: "no-store",
       headers: authHeaders()
     });
@@ -554,23 +567,38 @@ export async function apiGet<T>(path: string): Promise<T> {
     }
     return response.json() as Promise<T>;
   } catch (error) {
-    if (IS_DEMO_MODE) {
-      const demo = getDemoGet(path);
-      if (demo) return demo as T;
-    }
     throw normalizeRequestError(error);
   }
 }
 
+export async function getActionReviews(): Promise<ActionReviewsResponse> {
+  const rows: ActionReviewRow[] = [];
+  const seen = new Set<string>();
+  let cursor = "";
+  do {
+    if (seen.has(cursor)) throw new Error("Review history could not be loaded completely. Refresh to retry.");
+    seen.add(cursor);
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const page = await apiGet<ActionReviewsResponse>("/api/action-reviews" + query);
+    rows.push(...page.rows);
+    cursor = page.next_cursor || "";
+  } while (cursor);
+  const timestamp = (row: ActionReviewRow) => row.updated_at_epoch || Date.parse(row.updated_at || "") / 1000 || 0;
+  rows.sort((a, b) => timestamp(b) - timestamp(a));
+  return { rows, count: rows.length, storage: IS_DEMO_MODE ? "browser" : "server" };
+}
+
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  if (IS_DEMO_MODE) {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+    const { getDemoPost } = await import("@/lib/demo-data");
     const demo = getDemoPost(path, body);
     if (demo) return demo as T;
+    throw new Error("This action requires a live workspace.");
   }
   requireCognitoToken();
 
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await requestFetch(`${API_BASE_URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -584,10 +612,6 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     }
     return response.json() as Promise<T>;
   } catch (error) {
-    if (IS_DEMO_MODE) {
-      const demo = getDemoPost(path, body);
-      if (demo) return demo as T;
-    }
     throw normalizeRequestError(error);
   }
 }
@@ -595,7 +619,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
   requireCognitoToken();
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await requestFetch(`${API_BASE_URL}${path}`, {
       method: "POST",
       headers: authHeaders(),
       body: formData

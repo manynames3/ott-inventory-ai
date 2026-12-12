@@ -4,13 +4,22 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "sample_data/ottogi_demo/**"
+      - "scripts/verify_live_frontend.mjs"
+      - "scripts/release.test.mjs"
       - ".github/workflows/frontend-ci.yml"
   push:
     branches:
       - main
     paths:
       - "frontend/**"
+      - "sample_data/ottogi_demo/**"
+      - "scripts/verify_live_frontend.mjs"
+      - "scripts/release.test.mjs"
       - ".github/workflows/frontend-ci.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -19,14 +28,23 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: frontend/.node-version
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
       - run: npm run build
         env:
           NEXT_PUBLIC_DEMO_MODE: "true"
+          NEXT_PUBLIC_APP_ENV: "demo"
           NEXT_PUBLIC_API_BASE_URL: "https://api.example.com"
-      - run: npm run typecheck
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_DEMO_MODE: "false"
+          NEXT_PUBLIC_APP_ENV: "internal"
+      - run: npm run test:browser

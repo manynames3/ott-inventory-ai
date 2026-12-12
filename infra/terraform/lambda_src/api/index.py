@@ -220,7 +220,8 @@ def _body(event: Dict[str, Any]) -> Dict[str, Any]:
     if event.get("isBase64Encoded"):
         raw = base64.b64decode(raw).decode("utf-8")
     try:
-        return json.loads(raw)
+        body = json.loads(raw)
+        return body if isinstance(body, dict) else {}
     except json.JSONDecodeError:
         return {}
 
@@ -303,7 +304,7 @@ def _sign(message: str, secret: str) -> str:
 
 def _normalize_role(role: str | None) -> str:
     normalized = (role or "planner").strip().lower()
-    return normalized if normalized in VALID_ROLES else "planner"
+    return normalized if normalized in VALID_ROLES else "viewer"
 
 
 def _configured_users(config: Dict[str, str]) -> Dict[str, Dict[str, str]]:
@@ -439,7 +440,7 @@ def _create_cognito_user(event: Dict[str, Any]) -> Dict[str, Any]:
         return error
     body = _body(event)
     email = str(body.get("email", "")).strip().lower()
-    role = _normalize_role(str(body.get("role", "planner")))
+    role = str(body.get("role", "planner")).strip().lower()
     send_invite = bool(body.get("send_invite", True))
     if not email or "@" not in email:
         return _json(event, 400, {"detail": "A valid email is required."})
@@ -478,11 +479,19 @@ def _create_cognito_user(event: Dict[str, Any]) -> Dict[str, Any]:
     return _json(event, 201, payload)
 
 
+def _is_current_admin(admin: Dict[str, Any], username: str) -> bool:
+    claims = admin.get("claims", {})
+    aliases = [admin.get("sub"), claims.get("sub"), claims.get("email"), claims.get("username")]
+    return any(username.casefold() == str(alias).casefold() for alias in aliases if alias)
+
+
 def _update_cognito_user_role(event: Dict[str, Any], username: str) -> Dict[str, Any]:
     admin, error = _require_admin_user(event)
     if error:
         return error
-    role = _normalize_role(str(_body(event).get("role", "planner")))
+    if _is_current_admin(admin, username):
+        return _json(event, 403, {"detail": "Another admin must change your role."})
+    role = str(_body(event).get("role", "")).strip().lower()
     if role not in COGNITO_ROLE_GROUPS:
         return _json(event, 400, {"detail": "role must be viewer, planner, approver, or admin."})
     pool_id = os.environ["COGNITO_USER_POOL_ID"]
@@ -501,6 +510,8 @@ def _set_cognito_user_enabled(event: Dict[str, Any], username: str, enabled: boo
     admin, error = _require_admin_user(event)
     if error:
         return error
+    if not enabled and _is_current_admin(admin, username):
+        return _json(event, 403, {"detail": "Another admin must disable your account."})
     pool_id = os.environ["COGNITO_USER_POOL_ID"]
     try:
         if enabled:
@@ -696,9 +707,9 @@ def _role_from_cognito_groups(groups_claim: Any) -> str:
         return "admin"
     if "approver" in groups or "ops-manager" in groups:
         return "approver"
-    if "viewer" in groups:
-        return "viewer"
-    return "planner"
+    if "planner" in groups and "viewer" not in groups:
+        return "planner"
+    return "viewer"
 
 
 def _cognito_authorized_user(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -716,7 +727,8 @@ def _cognito_authorized_user(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "tenant_id": TENANT_ID,
         "role": _role_from_cognito_groups(claims.get("cognito:groups")),
         "auth_provider": "cognito",
-        "claims": {"sub": claims.get("sub"), "email": claims.get("email")},
+        "claims": {"sub": claims.get("sub"), "email": claims.get("email"),
+                   "username": claims.get("cognito:username") or claims.get("username")},
     }
 
 
@@ -724,6 +736,8 @@ def _require_user(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     cognito_user = _cognito_authorized_user(event)
     if cognito_user:
         return cognito_user
+    if os.getenv("COGNITO_USER_POOL_ID"):
+        return None
     try:
         config = _auth_config()
     except Exception:
@@ -743,8 +757,8 @@ def _require_user(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _login(event: Dict[str, Any]) -> Dict[str, Any]:
     try:
         config = _auth_config()
-    except Exception as exc:
-        return _json(event, 503, {"detail": f"Authentication is not configured: {exc}"})
+    except Exception:
+        return _json(event, 503, {"detail": "Sign-in is temporarily unavailable."})
     try:
         users = _configured_users(config)
     except ValueError as exc:
@@ -858,10 +872,14 @@ def _template_response(event: Dict[str, Any], path: str) -> Dict[str, Any]:
 
 def _csv_export(entity: str, rows: List[Dict[str, Any]]) -> bytes:
     output = StringIO()
-    writer = csv.DictWriter(output, fieldnames=REQUIRED_COLUMNS[entity], lineterminator="\n")
+    writer = csv.DictWriter(output, fieldnames=REQUIRED_COLUMNS[entity], lineterminator="\r\n")
     writer.writeheader()
     for row in rows:
-        writer.writerow({column: row.get(column, "") for column in REQUIRED_COLUMNS[entity]})
+        fields = {column: row.get(column, "") for column in REQUIRED_COLUMNS[entity]}
+        writer.writerow({
+            key: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
+            for key, value in fields.items()
+        })
     return output.getvalue().encode("utf-8")
 
 
@@ -1084,22 +1102,23 @@ def _action_reviews_pk() -> str:
     return f"action_reviews#{TENANT_PK}"
 
 
-def _load_action_reviews(limit: int = 250) -> List[Dict[str, Any]]:
+def _action_reviews(event: Dict[str, Any]) -> Dict[str, Any]:
+    cursor = _query_params(event).get("cursor")
+    if cursor and len(cursor.encode()) > 1024:
+        return _json(event, 400, {"detail": "Invalid review cursor."})
+    # Keep the partition server-owned. The client supplies only the last action key.
+    start = {"pk": {"S": _action_reviews_pk()}, "sk": {"S": cursor}}
     response = dynamodb.query(
         TableName=os.environ["AWS_DYNAMODB_IMPORTS_TABLE"],
         KeyConditionExpression="pk = :pk",
         ExpressionAttributeValues={":pk": {"S": _action_reviews_pk()}},
-        Limit=limit,
+        Limit=_parse_limit(event, default=250, maximum=1000),
+        ConsistentRead=True,
+        **({"ExclusiveStartKey": start} if cursor else {}),
     )
     rows = [json.loads(item.get("data", {}).get("S", "{}")) for item in response.get("Items", [])]
-    return sorted(rows, key=lambda row: int(row.get("updated_at_epoch", 0) or 0), reverse=True)
-
-
-def _action_reviews(event: Dict[str, Any]) -> Dict[str, Any]:
-    if not _require_user(event):
-        return _json(event, 401, {"detail": "Login required."})
-    rows = _load_action_reviews(limit=_parse_limit(event, default=250, maximum=1000))
-    return _json(event, 200, {"rows": rows, "count": len(rows), "storage": "server"})
+    next_cursor = response.get("LastEvaluatedKey", {}).get("sk", {}).get("S")
+    return _json(event, 200, {"rows": rows, "count": len(rows), "storage": "server", "next_cursor": next_cursor})
 
 
 def _upsert_action_review(event: Dict[str, Any]) -> Dict[str, Any]:
@@ -1109,17 +1128,31 @@ def _upsert_action_review(event: Dict[str, Any]) -> Dict[str, Any]:
     body = _body(event)
     action_key = str(body.get("action_key", "")).strip()
     review_status = str(body.get("status", "")).strip().lower()
-    note = str(body.get("note", ""))
+    note = body.get("note", "")
     action_snapshot = body.get("action_snapshot") if isinstance(body.get("action_snapshot"), dict) else {}
-    if not action_key:
-        return _json(event, 400, {"detail": "action_key is required."})
+    if not isinstance(body.get("action_key"), str) or not action_key or len(action_key.encode()) > 1024:
+        return _json(event, 400, {"detail": "A valid action key is required."})
+    if not isinstance(note, str) or len(note) > 500:
+        return _json(event, 400, {"detail": "Planner notes cannot exceed 500 characters."})
+    if review_status == "dismissed" and len(note.strip()) < 3:
+        return _json(event, 400, {"detail": "Add a short note before dismissing this action."})
     if review_status not in {"open", "accepted", "dismissed"}:
         return _json(event, 400, {"detail": "status must be open, accepted, or dismissed."})
     if review_status == "accepted" and not _can_approve_actions(user):
         return _json(event, 403, {"detail": "Only approver or admin roles can approve planner actions."})
+    table = os.environ["AWS_DYNAMODB_IMPORTS_TABLE"]
+    key = {"pk": {"S": _action_reviews_pk()}, "sk": {"S": action_key}}
+    existing = dynamodb.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item")
+    previous = json.loads(existing["data"]["S"]) if existing else {}
+    if previous.get("status") == "accepted" and not _can_approve_actions(user):
+        return _json(event, 403, {"detail": "Only an approver or admin can change an approved action."})
+    conflict = "This review has changed. Refresh the queue before saving again."
+    if "expected_revision" in body and body["expected_revision"] != previous.get("revision"):
+        return _json(event, 409, {"detail": conflict})
     now = int(time.time())
     payload = {
         "action_key": action_key,
+        "revision": uuid.uuid4().hex,
         "status": review_status,
         "note": note,
         "action_snapshot": action_snapshot,
@@ -1127,17 +1160,29 @@ def _upsert_action_review(event: Dict[str, Any]) -> Dict[str, Any]:
         "updated_at_epoch": now,
     }
     if review_status == "accepted":
-        payload["approved_by"] = user.get("sub") or "unknown"
-        payload["approved_at_epoch"] = now
-    dynamodb.put_item(
-        TableName=os.environ["AWS_DYNAMODB_IMPORTS_TABLE"],
-        Item={
-            "pk": {"S": _action_reviews_pk()},
-            "sk": {"S": action_key},
-            "data": {"S": json.dumps(payload, separators=(",", ":"), default=str)},
-            "updated_at_epoch": {"N": str(now)},
-        },
-    )
+        payload["approved_by"] = previous.get("approved_by") or user.get("sub") or "unknown"
+        payload["approved_at_epoch"] = previous.get("approved_at_epoch") or now
+    # Compare the stored document so pre-revision records are also protected.
+    condition = {"ConditionExpression": "attribute_not_exists(pk)"}
+    if existing:
+        condition = {
+            "ConditionExpression": "#data = :original",
+            "ExpressionAttributeNames": {"#data": "data"},
+            "ExpressionAttributeValues": {":original": existing["data"]},
+        }
+    serialized = json.dumps(payload, separators=(",", ":"), default=str)
+    if len(serialized) > 65536:
+        return _json(event, 400, {"detail": "The action snapshot is too large."})
+    try:
+        dynamodb.put_item(
+            TableName=table,
+            Item={**key, "data": {"S": serialized}, "updated_at_epoch": {"N": str(now)}},
+            **condition,
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return _json(event, 409, {"detail": conflict})
+        raise
     _audit_event(
         event,
         "action_review_updated",
@@ -1246,7 +1291,11 @@ def _read_staged_rows(entity: str, bucket: str, key: str) -> List[Dict[str, str]
         raise ValueError("Unsupported import entity.")
     if bucket != os.environ["AWS_S3_RAW_IMPORT_BUCKET"]:
         raise ValueError("Preview bucket does not match the configured raw import bucket.")
+    if not key.startswith(f"{_s3_preview_prefix().rstrip('/')}/{entity}/"):
+        raise ValueError("Select a staged file for this import type.")
     obj = s3.get_object(Bucket=bucket, Key=key)
+    if obj.get("ContentLength", 0) > 100 * 1024 * 1024:
+        raise ValueError("Upload a file no larger than 100 MB.")
     content = obj["Body"].read()
     parse_content, _, _ = _worker_helpers()
     return parse_content(key, content)
@@ -1269,6 +1318,8 @@ def _import_preview(event: Dict[str, Any]) -> Dict[str, Any]:
         _audit_event(event, "import_preview_failed", entity, {"key": key, "error": str(exc)}, user.get("sub"))
         return _json(event, 400, {"detail": str(exc)})
     detected_columns = list(rows[0].keys()) if rows else []
+    if not rows:
+        return _json(event, 400, {"detail": "The file must contain at least one data row."})
     mapping = _suggest_mapping(entity, detected_columns)
     mapped_sample = _apply_mapping(entity, rows[:5], mapping)
     _, normalize, _ = _worker_helpers()
@@ -1320,6 +1371,8 @@ def _commit_import(event: Dict[str, Any]) -> Dict[str, Any]:
         return _json(event, 400, {"detail": f"Missing mappings for: {', '.join(missing_mappings)}"})
     try:
         rows = _read_staged_rows(entity, bucket, key)
+        if not rows or any(mapping[column] not in rows[0] for column in REQUIRED_COLUMNS[entity]):
+            return _json(event, 400, {"detail": "Select a source column from the uploaded file for each field."})
         mapped_rows = _apply_mapping(entity, rows, {str(k): str(v) for k, v in mapping.items()})
         _, normalize, put_import_status = _worker_helpers()
         normalized, errors = normalize(entity, mapped_rows)
@@ -1496,8 +1549,10 @@ def _presign_upload(event: Dict[str, Any]) -> Dict[str, Any]:
     if mode not in {"import", "preview"}:
         return _json(event, 400, {"detail": "Upload mode must be import or preview."})
     safe_filename = _safe_filename(filename)
+    if not safe_filename.lower().endswith((".csv", ".xlsx", ".xlsm")):
+        return _json(event, 400, {"detail": "Choose a CSV or Excel file."})
     prefix = _s3_preview_prefix() if mode == "preview" else os.environ["AWS_S3_IMPORT_PREFIX"]
-    key = f"{prefix.rstrip('/')}/{entity}/{int(time.time())}-{safe_filename}"
+    key = f"{prefix.rstrip('/')}/{entity}/{int(time.time())}-{uuid.uuid4().hex}-{safe_filename}"
     upload_url = s3.generate_presigned_url(
         "put_object",
         Params={"Bucket": os.environ["AWS_S3_RAW_IMPORT_BUCKET"], "Key": key, "ContentType": content_type},
@@ -2079,9 +2134,17 @@ def _dispatch(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     if path == "/health":
         return _json(event, 200, {"ok": True, "service": "stocksense-low-idle-api", "tenant_id": TENANT_ID})
     if method == "POST" and path == "/api/auth/login":
+        if os.getenv("COGNITO_USER_POOL_ID"):
+            return _json(event, 403, {"detail": "Use workspace sign-in."})
         return _login(event)
+    # Check identity before resolving views or calling a data service, including
+    # when a request arrives directly instead of through the JWT gateway.
+    user = _require_user(event)
+    if not user:
+        return _json(event, 401, {"detail": "Login required."})
+    if method == "POST" and path != "/api/query" and user.get("role") not in {"planner", "approver", "admin"}:
+        return _json(event, 403, {"detail": "Your workspace role is read-only."})
     if method == "GET" and path == "/api/auth/me":
-        user = _require_user(event)
         return (
             _json(
                 event,
@@ -2151,7 +2214,7 @@ def _dispatch(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     "mode": "scheduled_s3_scan_sftp_landing_ready",
                 },
                 "auth": {
-                    "mode": "cognito_or_password",
+                    "mode": "cognito" if os.getenv("COGNITO_USER_POOL_ID") else "password",
                     "cognito_ready": bool(os.getenv("COGNITO_USER_POOL_ID", "").strip()),
                     "cognito_user_pool_id": os.getenv("COGNITO_USER_POOL_ID", ""),
                 },
@@ -2229,7 +2292,10 @@ def _dispatch(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         user = _require_user(event)
         if not user:
             return _json(event, 401, {"detail": "Login required."})
-        question = str(_body(event).get("question", ""))
+        question = _body(event).get("question")
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
+            return _json(event, 400, {"detail": "Enter a question of up to 1,000 characters."})
+        question = question.strip()
         answer = _query_answer(question)
         if str(answer.get("ai_status", "")).startswith("llm_error"):
             _audit_event(

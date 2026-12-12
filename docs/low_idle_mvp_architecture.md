@@ -8,7 +8,7 @@ This document supersedes the earlier hosted-backend recommendation for the MVP. 
 
 Use services that charge primarily by request, storage, or invocation. Avoid anything with a meaningful hourly minimum.
 
-The public demo and first buyer evaluation should assume intermittent traffic:
+The hosted workspace and first buyer evaluation should assume intermittent traffic:
 
 - A few users.
 - Occasional Excel/CSV uploads.
@@ -20,13 +20,13 @@ The public demo and first buyer evaluation should assume intermittent traffic:
 
 | Need | MVP Service | Why |
 | --- | --- | --- |
-| Public frontend | Cloudflare Pages static export | Static asset hosting with no backend server to idle. |
-| API endpoint | AWS Lambda Function URL | No additional endpoint charge beyond Lambda invocation and duration; simpler than API Gateway for an MVP. |
+| Frontend | Cloudflare Pages static export | Static asset hosting with no backend server to idle. |
+| API endpoint | AWS Lambda plus HTTP API Gateway | JWT authorization for named users without an always-on API server. |
 | Raw Excel/CSV storage | Amazon S3 | Durable object storage for uploaded source files and audit trail. |
 | Fast query store | Amazon DynamoDB on-demand | Pay-per-request database with no provisioned idle throughput. |
 | Materialized insights | DynamoDB items or S3 JSON snapshots | Precomputed dashboard, FEFO, waste-risk, stockout, and reorder views make natural-language answers fast. |
 | Background jobs | S3 event -> Lambda, plus optional EventBridge Scheduler | Import and forecast jobs run only when files arrive or schedules fire. |
-| Auth | MVP bearer-token login or Cloudflare Access | Avoid a paid identity rollout until a real pilot requires SSO/Cognito. |
+| Auth | Amazon Cognito | Named users and planner/approver/admin groups without an always-on identity service. |
 | Secrets | Lambda environment variables, SSM Parameter Store, or Secrets Manager | Keep secrets out of code; choose the lowest operational overhead for the pilot. |
 
 ## Infrastructure As Code
@@ -37,8 +37,9 @@ The Terraform entry point is [../infra/terraform/README.md](../infra/terraform/R
 
 - S3 raw upload bucket.
 - DynamoDB on-demand tables.
-- Lambda Function URL API.
+- Lambda Function URL API and Cognito-protected HTTP API Gateway.
 - S3-triggered import Lambda.
+- Cognito user pool, groups, Hosted UI, and API Gateway JWT authorizer.
 - Optional EventBridge Scheduler refresh.
 - Optional AWS Budget alerts.
 
@@ -50,7 +51,7 @@ The Terraform-managed Lambda handlers implement the hosted pilot flow without al
 Buyer opens Cloudflare Pages frontend
         |
         v
-Login against Lambda API
+Named-user sign-in through Cognito
         |
         v
 Request upload URL

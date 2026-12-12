@@ -17,7 +17,7 @@ Use separate frontend variables per environment:
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_APP_ENV` | `demo` | `staging` | `internal` |
 | `NEXT_PUBLIC_WORKSPACE_NAME` | `Ottogi operations demo` | `StockSense staging` | `<Company> operations workspace` |
-| `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` | `true` | `false` | `false` |
+| `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` | `false` | `false` | `false` |
 | `NEXT_PUBLIC_SHOW_DEMO_BANNER` | `true` | `false` | `false` |
 | `NEXT_PUBLIC_DEMO_MODE` | `false` or `true` for static fallback | `false` | `false` |
 

@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import ActionReview, Customer, Product
 from app.services.dashboard import build_customer_detail, build_dashboard, build_sku_detail
-from app.services.dataframes import load_core_dataframes, model_to_dataframe
+from app.services.dataframes import TABLE_MODELS, load_core_dataframes, model_to_dataframe
 from app.services.fefo import recommend_fefo, waste_risk_alerts
 from app.services.forecasting import ForecastEngine
 from app.services.ai_query import ai_status
@@ -134,7 +134,8 @@ class LoginRequest(BaseModel):
 
 
 class ActionReviewRequest(BaseModel):
-    action_key: str
+    action_key: str = Field(max_length=512)
+    expected_revision: Optional[str] = None
     status: str
     note: str = ""
     action_snapshot: Dict[str, object] = Field(default_factory=dict)
@@ -209,8 +210,9 @@ def me(user: Dict[str, object] = Depends(require_user)):
 
 
 @app.get("/api/import/requirements")
-def import_requirements():
+def import_requirements(_: Dict[str, object] = Depends(require_user)):
     return {
+        "upload_mode": "multipart",
         "csv_required_columns": REQUIRED_COLUMNS,
         "supported_upload_formats": [".csv", ".xlsx", ".xlsm"],
         "template_formats": ["csv", "xlsx"],
@@ -269,13 +271,19 @@ def download_template(entity: str, file_format: str):
     raise HTTPException(status_code=404, detail="Template format must be csv or xlsx.")
 
 
+def require_editor(user: Dict[str, object] = Depends(require_user)):
+    if user.get("role") not in {"planner", "approver", "admin"}:
+        raise HTTPException(status_code=403, detail="Your workspace role is read-only.")
+    return user
+
+
 @app.post("/api/import/{entity}")
 def import_csv(
     entity: str,
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    user: Dict[str, object] = Depends(require_user),
+    user: Dict[str, object] = Depends(require_editor),
 ):
     adapter = CSVImportAdapter()
     content = file.file.read()
@@ -371,6 +379,43 @@ def import_csv(
         "next_questions": next_questions(entity),
         "message": f"Imported {db_result.rows_imported} {entity} rows.",
     }
+
+
+@app.get("/api/import-history")
+def import_history(limit: int = 100, db: Session = Depends(get_db), _: Dict[str, object] = Depends(require_user)):
+    rows = []
+    for event in reversed(AUDIT_EVENTS):
+        if event["action"] not in {"import_completed", "import_validation_failed", "import_database_failed"}:
+            continue
+        rows.append({
+            **event["details"], "entity": event["resource"], "updated_at_epoch": event["created_at_epoch"],
+            "status": "imported" if event["action"] == "import_completed" else "failed",
+        })
+    checklist = []
+    for entity, model in TABLE_MODELS.items():
+        count = db.query(model).count()
+        last = next((row for row in rows if row["entity"] == entity), {})
+        failed = last.get("status") == "failed"
+        checklist.append({
+            "entity": entity, "label": entity.replace("_", " ").title(), "required_columns": REQUIRED_COLUMNS[entity],
+            "status": "needs_fix" if failed else "complete" if count else "missing",
+            "message": "Last import failed." if failed else f"{count} records available.",
+            "rows_imported": count, "error_count": last.get("error_count", 0),
+            "updated_at_epoch": last.get("updated_at_epoch"),
+        })
+    rows = rows[:max(1, min(limit, 250))]
+    return {"rows": rows, "count": len(rows), "checklist": checklist}
+
+
+@app.get("/api/exports/{entity}.csv")
+def export_csv(entity: str, db: Session = Depends(get_db), user: Dict[str, object] = Depends(require_user)):
+    if entity not in TABLE_MODELS:
+        raise HTTPException(status_code=404, detail="Unknown dataset.")
+    data = model_to_dataframe(db, TABLE_MODELS[entity])[REQUIRED_COLUMNS[entity]]
+    data = data.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+    _record_audit_event("export_downloaded", entity, str(user.get("sub")), {"rows": len(data)})
+    return Response(content=data.to_csv(index=False, lineterminator="\r\n"), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{entity}_export.csv"'})
 
 
 @app.get("/api/dashboard")
@@ -562,6 +607,7 @@ def list_action_reviews(
         "rows": [
             {
                 "action_key": row.action_key,
+                "revision": row.updated_at.isoformat(),
                 "status": row.status,
                 "note": row.note,
                 "action_snapshot": json.loads(row.action_snapshot or "{}"),
@@ -582,8 +628,12 @@ def upsert_action_review(
     request: ActionReviewRequest,
     raw_request: Request,
     db: Session = Depends(get_db),
-    user: Dict[str, object] = Depends(require_user),
+    user: Dict[str, object] = Depends(require_editor),
 ):
+    if len(request.note or "") > 500:
+        raise HTTPException(status_code=400, detail="Planner notes cannot exceed 500 characters.")
+    if request.status == "dismissed" and len((request.note or "").strip()) < 3:
+        raise HTTPException(status_code=400, detail="Add a short note before dismissing this action.")
     if not request.action_key.strip():
         raise HTTPException(status_code=400, detail="action_key is required.")
     if request.status not in {"open", "accepted", "dismissed"}:
@@ -594,18 +644,23 @@ def upsert_action_review(
             detail="Only approver or admin roles can approve planner actions.",
         )
 
-    row = db.get(ActionReview, request.action_key)
+    row = db.get(ActionReview, request.action_key, with_for_update=True)
+    if row and row.status == "accepted" and not can_approve_actions(user):
+        raise HTTPException(status_code=403, detail="Only an approver or admin can change an approved action.")
+    if "expected_revision" in request.model_fields_set and request.expected_revision != (row.updated_at.isoformat() if row else None):
+        raise HTTPException(status_code=409, detail="This review has changed. Refresh before saving again.")
     if row is None:
         row = ActionReview(action_key=request.action_key)
         db.add(row)
     row.status = request.status
+    row.updated_at = datetime.now(timezone.utc)
     row.note = request.note
     row.action_snapshot = json.dumps(request.action_snapshot, separators=(",", ":"), default=str)
     row.updated_by = str(user.get("sub") or "unknown")
     if request.status == "accepted":
-        row.approved_by = str(user.get("sub") or "unknown")
-        row.approved_at = datetime.now(timezone.utc)
-    elif request.status == "open":
+        row.approved_by = row.approved_by or str(user.get("sub") or "unknown")
+        row.approved_at = row.approved_at or datetime.now(timezone.utc)
+    else:
         row.approved_by = None
         row.approved_at = None
     db.commit()
@@ -620,6 +675,7 @@ def upsert_action_review(
     return {
         "row": {
             "action_key": row.action_key,
+            "revision": row.updated_at.isoformat(),
             "status": row.status,
             "note": row.note,
             "action_snapshot": json.loads(row.action_snapshot or "{}"),
@@ -656,7 +712,7 @@ def clear_action_reviews(
 
 
 @app.post("/api/jobs/recalculate")
-def recalculate(db: Session = Depends(get_db), _: Dict[str, object] = Depends(require_user)):
+def recalculate(db: Session = Depends(get_db), _: Dict[str, object] = Depends(require_editor)):
     started = time.perf_counter()
     counts = refresh_recommendation_tables(
         db,
@@ -675,7 +731,7 @@ def recalculate(db: Session = Depends(get_db), _: Dict[str, object] = Depends(re
 
 
 @app.post("/api/demo/seed-ottogi")
-def seed_ottogi_demo(_: Dict[str, object] = Depends(require_user)):
+def seed_ottogi_demo(_: Dict[str, object] = Depends(require_editor)):
     if not settings.allow_demo_seed:
         raise HTTPException(
             status_code=403,

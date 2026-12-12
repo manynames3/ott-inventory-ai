@@ -1,5 +1,7 @@
 # Architecture Decisions
 
+> Historical design notes. Current decisions are maintained in [adrs/](adrs/README.md), and the deployed topology is documented in [architecture.md](architecture.md).
+
 StockSense AI is designed as a pragmatic MVP: prove the business workflow first, keep integrations replaceable, and avoid infrastructure choices that make early pilots slow or risky.
 
 ## Architecture Goals
@@ -32,7 +34,7 @@ PostgreSQL operational schema
 Python worker for imports and recommendation refreshes
 ```
 
-The Cloudflare Pages deployment currently runs the frontend in demo mode. The local/reference backend uses FastAPI and PostgreSQL because that is straightforward for development and relational logic.
+The production Cloudflare Pages deployment uses named-user Cognito authentication against API Gateway/Lambda. Demo mode is limited to local screenshots and offline evaluation builds. The local/reference backend uses FastAPI and PostgreSQL because that remains straightforward for development and relational logic.
 
 ## Low-Idle Hosted MVP Deployment Shape
 
@@ -138,14 +140,14 @@ Tradeoff:
 
 ## Forecasting: Simple, Explainable Baseline
 
-Decision: start with moving average and exponential smoothing.
+Decision: start with moving average and exponential smoothing, then add explainable recent-trend and same-month prior-year seasonality signals when history supports them.
 
 Reasoning:
 
 - Planners can understand the baseline.
 - It works with limited historical data.
 - It creates a modular interface for future ML models.
-- Trend and seasonality placeholders make the upgrade path explicit.
+- Trend and seasonality remain deterministic and reviewable rather than becoming opaque model inputs.
 
 Tradeoff:
 

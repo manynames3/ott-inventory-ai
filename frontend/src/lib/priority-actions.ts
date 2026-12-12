@@ -52,7 +52,7 @@ export function buildPriorityActions(dashboard: DashboardResponse): Record<strin
     });
   }
 
-  for (const row of dashboard.fefo.slice(0, 12)) {
+  for (const row of dashboard.fefo) {
     actions.push({
       priority: String(row.risk_bucket || "").includes("0-30") ? "P1" : "P3",
       action_type: "Ship FEFO lot",

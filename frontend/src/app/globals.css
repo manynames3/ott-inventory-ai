@@ -1457,6 +1457,64 @@ select {
   line-height: 1.45;
 }
 
+.queue-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 18px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-summary dt,
+.review-queue .queue-caption {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.queue-summary dd {
+  margin: 6px 0 0;
+  font-size: 23px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.queue-summary div:nth-child(3) dd {
+  color: var(--teal);
+}
+
+.review-queue .panel-header {
+  flex-wrap: wrap;
+}
+
+.queue-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 10px;
+}
+
+.queue-search {
+  position: relative;
+}
+
+.queue-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+
+.queue-search .input {
+  width: 100%;
+  padding-left: 38px;
+}
+
+.review-queue .queue-caption {
+  margin: 12px 0;
+}
+
 .planner-review-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
@@ -2481,7 +2539,11 @@ select {
   }
 
   .auth-copy {
-    gap: 16px;
+    gap: 12px;
+  }
+
+  .auth-assurance {
+    display: none;
   }
 
   .auth-logo {
@@ -2490,7 +2552,7 @@ select {
   }
 
   .auth-copy h1 {
-    font-size: 44px;
+    font-size: 36px;
   }
 
   .auth-copy p {
@@ -2529,7 +2591,36 @@ select {
   }
 
   .planner-review-meta {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+
+  .queue-summary {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px 6px;
+    padding: 12px 0;
+    margin-bottom: 12px;
+  }
+
+  .queue-summary div {
+    grid-column: span 2;
+  }
+
+  .queue-summary div:nth-child(n+4) {
+    grid-column: span 3;
+  }
+
+  .queue-summary dd {
+    font-size: 19px;
+  }
+
+  .queue-filters {
     grid-template-columns: 1fr;
+  }
+
+  .review-queue .toolbar .button {
+    font-size: 14px;
+    padding-inline: 9px;
+    flex: 1 1 auto;
   }
 
   .upload-row {
@@ -5584,11 +5675,13 @@ select.input:focus {
     padding: 14px;
     overflow-y: auto;
     transform: translateX(-105%);
-    transition: transform 180ms ease;
+    visibility: hidden;
     box-shadow: 20px 0 60px rgba(20, 32, 26, 0.18);
   }
 
   .sidebar-is-open .sidebar {
+    visibility: visible;
+    transition: transform 180ms ease;
     transform: translateX(0);
   }
 

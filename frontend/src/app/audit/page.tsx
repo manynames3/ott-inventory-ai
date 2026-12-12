@@ -1,5 +1,6 @@
 "use client";
 
+import { csvValue } from "@/lib/csv";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, ShieldCheck, UploadCloud } from "lucide-react";
@@ -9,6 +10,7 @@ import { PageLoading } from "@/components/feedback";
 import { MetricCard } from "@/components/metric-card";
 import {
   ActionReviewsResponse,
+  getActionReviews,
   AuditEventRow,
   AuditEventsResponse,
   apiGet
@@ -42,12 +44,6 @@ function detailsText(details?: Record<string, unknown>) {
   return Object.entries(details)
     .map(([key, value]) => `${key}: ${String(value)}`)
     .join(" | ");
-}
-
-function csvValue(value: unknown): string {
-  const output = value === null || value === undefined || value === "" ? "-" : String(value);
-  const escaped = output.replaceAll('"', '""');
-  return /[",\n]/.test(escaped) ? `"${escaped}"` : escaped;
 }
 
 function actionLabel(action?: string) {
@@ -92,7 +88,7 @@ export default function AuditPage() {
     try {
       const [audit, reviews] = await Promise.all([
         apiGet<AuditEventsResponse>("/api/audit-events?limit=150"),
-        apiGet<ActionReviewsResponse>("/api/action-reviews")
+        getActionReviews()
       ]);
       setState({ audit, reviews, loading: false, error: null });
     } catch (err) {

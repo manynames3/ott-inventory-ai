@@ -70,51 +70,11 @@ aws cognito-idp admin-add-user-to-group \
 
 After that, admins can manage workspace users from `/users` in the app.
 
-For the hosted demo environment, the active admin login is:
+The hosted environment uses named Cognito users. Provision at least one named admin and one named planner or approver for acceptance testing. Store credentials in the organization's password manager and never place them in frontend variables, source control, tickets, or chat.
 
-- Username: `admin@otokistocksense.demo`
-- Password source: SSM SecureString `/inventory-ai/mvp/auth/password`
+Production defaults keep `NEXT_PUBLIC_ENABLE_DEMO_LOGIN=false`; the login screen must not prefill or expose shared credentials. Use explicit demo mode only for local screenshots and offline evaluation builds.
 
-Retrieve or rotate the password through AWS/SSM or a password manager only. Do not paste it into source control, tickets, or chat.
-
-The public demo login is intentionally different from the admin account. The `/login` screen pre-fills a planner-only user:
-
-- Username: `demo@otokistocksense.demo`
-- Password source: public frontend fallback or `NEXT_PUBLIC_DEMO_LOGIN_PASSWORD`
-- Cognito group: `planner`
-
-Keep this user non-admin. Rotate or disable it before any buyer-specific environment that should not allow anonymous evaluation.
-
-To rotate the managed demo admin password:
-
-```bash
-NEW_PASSWORD="$(python3 - <<'PY'
-import secrets
-import string
-
-alphabet = string.ascii_letters + string.digits
-while True:
-    value = "".join(secrets.choice(alphabet) for _ in range(24))
-    if any(c.islower() for c in value) and any(c.isupper() for c in value) and any(c.isdigit() for c in value):
-        print(value)
-        break
-PY
-)"
-
-aws ssm put-parameter \
-  --name /inventory-ai/mvp/auth/password \
-  --type SecureString \
-  --value "$NEW_PASSWORD" \
-  --overwrite \
-  --region us-west-2
-
-aws cognito-idp admin-set-user-password \
-  --user-pool-id <cognito_user_pool_id> \
-  --region us-west-2 \
-  --username admin@otokistocksense.demo \
-  --password "$NEW_PASSWORD" \
-  --permanent
-```
+Reset or rotate named-user credentials through the `/users` admin workflow or the Cognito console. Do not synchronize Cognito passwords into the legacy `AUTH_PASSWORD` SSM parameter unless the deployment intentionally uses legacy password mode.
 
 ## 4. Invite Workspace Users
 

@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "frontend/**"
+      - "sample_data/ottogi_demo/**"
+      - "scripts/release.test.mjs"
       - "scripts/verify_live_frontend.mjs"
       - ".github/workflows/cloudflare-pages-deploy.yml"
 
@@ -14,71 +16,63 @@ concurrency:
   group: cloudflare-pages-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: frontend/.node-version
       - run: npm ci
       - run: npm audit --audit-level=high
-      - name: Check Cloudflare deployment credentials
-        id: cloudflare-config
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Require Cloudflare deployment credentials
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare deployment credentials are configured."
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Cloudflare deployment skipped because CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Cloudflare deployment requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
+            exit 1
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - run: npm run build
         env:
-          NEXT_PUBLIC_DEMO_MODE: ${{ vars.NEXT_PUBLIC_DEMO_MODE || 'false' }}
-          NEXT_PUBLIC_APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV || 'internal' }}
+          NEXT_PUBLIC_DEMO_MODE: "false"
+          NEXT_PUBLIC_APP_ENV: "internal"
           NEXT_PUBLIC_WORKSPACE_NAME: ${{ vars.NEXT_PUBLIC_WORKSPACE_NAME || 'Internal operations workspace' }}
-          NEXT_PUBLIC_ENABLE_DEMO_LOGIN: ${{ vars.NEXT_PUBLIC_ENABLE_DEMO_LOGIN || 'false' }}
-          NEXT_PUBLIC_SHOW_DEMO_BANNER: ${{ vars.NEXT_PUBLIC_SHOW_DEMO_BANNER || 'false' }}
-          NEXT_PUBLIC_DEMO_LOGIN_USERNAME: ${{ vars.NEXT_PUBLIC_DEMO_LOGIN_USERNAME }}
-          NEXT_PUBLIC_DEMO_LOGIN_PASSWORD: ${{ vars.NEXT_PUBLIC_DEMO_LOGIN_PASSWORD }}
+          NEXT_PUBLIC_ENABLE_DEMO_LOGIN: "false"
+          NEXT_PUBLIC_SHOW_DEMO_BANNER: "false"
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://3eorxcthij.execute-api.us-west-2.amazonaws.com' }}
-          NEXT_PUBLIC_AUTH_MODE: ${{ vars.NEXT_PUBLIC_AUTH_MODE || 'cognito' }}
+          NEXT_PUBLIC_AUTH_MODE: "cognito"
           NEXT_PUBLIC_COGNITO_DOMAIN: ${{ vars.NEXT_PUBLIC_COGNITO_DOMAIN || 'https://ott-inventory-ai-mvp-636305658578.auth.us-west-2.amazoncognito.com' }}
           NEXT_PUBLIC_COGNITO_CLIENT_ID: ${{ vars.NEXT_PUBLIC_COGNITO_CLIENT_ID || 'hfnqc87er9c4suqd4qgf0ppuq' }}
           NEXT_PUBLIC_COGNITO_REDIRECT_URI: ${{ vars.NEXT_PUBLIC_COGNITO_REDIRECT_URI || 'https://otokistocksense.pages.dev/login' }}
           NEXT_PUBLIC_COGNITO_LOGOUT_URI: ${{ vars.NEXT_PUBLIC_COGNITO_LOGOUT_URI || 'https://otokistocksense.pages.dev/login' }}
-      - run: npm run typecheck
-      - name: Ensure Cloudflare Pages project exists
-        if: steps.cloudflare-config.outputs.configured == 'true'
-        run: npx wrangler pages project create otokistocksense --production-branch=main || true
+      - run: npm run test:browser
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EXPECTED_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://3eorxcthij.execute-api.us-west-2.amazonaws.com' }}
       - name: Deploy static frontend
-        if: steps.cloudflare-config.outputs.configured == 'true'
         run: npm run deploy:cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify deployed frontend bundle
-        if: steps.cloudflare-config.outputs.configured == 'true'
         run: node ../scripts/verify_live_frontend.mjs
         env:
           FRONTEND_URL: https://otokistocksense.pages.dev
+          EXPECTED_EXPORT_DIR: out
           EXPECTED_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://3eorxcthij.execute-api.us-west-2.amazonaws.com' }}
-          EXPECTED_AUTH_MODE: ${{ vars.NEXT_PUBLIC_AUTH_MODE || 'cognito' }}
-          EXPECTED_APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV || 'internal' }}
-          EXPECTED_DEMO_LOGIN: ${{ vars.NEXT_PUBLIC_ENABLE_DEMO_LOGIN || 'false' }}
-      - name: Require Cloudflare credentials for manual deploy
-        if: github.event_name == 'workflow_dispatch' && steps.cloudflare-config.outputs.configured != 'true'
-        run: |
-          echo "::error::Manual deployment requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
-          exit 1
+          EXPECTED_AUTH_MODE: cognito
+          EXPECTED_APP_ENV: internal
+          EXPECTED_DEMO_LOGIN: "false"

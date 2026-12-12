@@ -6,6 +6,8 @@ import { CheckCheck, CheckCircle2, CircleAlert, Clock, Eye, FileDown, RefreshCw,
 import { DataTable } from "@/components/data-table";
 import {
   AuditEventsResponse,
+  AuthMeResponse,
+  canEditWorkspace,
   AuditEventRow,
   IS_DEMO_MODE,
   ImportCommitResponse,
@@ -93,10 +95,16 @@ export default function ImportsPage() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, ImportProgress | null>>({});
   const [requirementsError, setRequirementsError] = useState<string | null>(null);
+  const [role, setRole] = useState<string>();
+  const canImport = !IS_DEMO_MODE && canEditWorkspace(role) && Boolean(requirements) && !requirementsError;
 
   useEffect(() => {
-    apiGet<ImportRequirementsResponse>("/api/import/requirements")
-      .then((body) => {
+    Promise.all([
+      apiGet<ImportRequirementsResponse>("/api/import/requirements"),
+      apiGet<AuthMeResponse>("/api/auth/me")
+    ])
+      .then(([body, auth]) => {
+        setRole(auth.user.role);
         setRequirements(body);
         setRequirementsError(null);
       })
@@ -142,6 +150,8 @@ export default function ImportsPage() {
 
   function onFile(entity: string, event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] || null;
+    setPreviews((current) => ({ ...current, [entity]: null }));
+    setMappings((current) => ({ ...current, [entity]: {} }));
     if (file) {
       const extension = `.${file.name.split(".").pop()?.toLowerCase() || ""}`;
       const allowed = requirements?.supported_upload_formats || [".csv", ".xlsx", ".xlsm"];
@@ -178,8 +188,6 @@ export default function ImportsPage() {
       ...current,
       [entity]: file
     }));
-    setPreviews((current) => ({ ...current, [entity]: null }));
-    setMappings((current) => ({ ...current, [entity]: {} }));
     setMessages((current) => {
       const next = { ...current };
       delete next[entity];
@@ -187,7 +195,7 @@ export default function ImportsPage() {
     });
     setProgress((current) => ({
       ...current,
-      [entity]: file ? { step: "selected", message: `${file.name} selected. Preview the file before import.` } : null
+      [entity]: file ? { step: "selected", message: `${file.name} selected.` } : null
     }));
   }
 
@@ -264,6 +272,10 @@ export default function ImportsPage() {
   }
 
   function setMapping(entity: string, targetColumn: string, sourceColumn: string) {
+    setMessages((current) => ({
+      ...current,
+      [entity]: { type: "warning", text: "The new mapping will be validated against all rows before import." }
+    }));
     setMappings((current) => ({
       ...current,
       [entity]: {
@@ -271,6 +283,18 @@ export default function ImportsPage() {
         [targetColumn]: sourceColumn
       }
     }));
+  }
+
+  function mappingChanged(entity: string, preview: ImportPreviewResponse) {
+    return preview.required_columns.some(column => mappings[entity]?.[column] !== preview.suggested_mapping[column]);
+  }
+
+  function resetFile(entity: string) {
+    setFiles((current) => ({ ...current, [entity]: null }));
+    setPreviews((current) => ({ ...current, [entity]: null }));
+    setMappings((current) => ({ ...current, [entity]: {} }));
+    const input = document.getElementById(`import-file-${entity}`) as HTMLInputElement | null;
+    if (input) input.value = "";
   }
 
   function checklistIcon(status: ImportChecklistItem["status"]) {
@@ -414,6 +438,7 @@ export default function ImportsPage() {
     }
 
     const file = files[entity];
+    if (!canImport || loading[entity]) return;
     if (!file) {
       setMessages((current) => ({
         ...current,
@@ -423,10 +448,11 @@ export default function ImportsPage() {
     }
 
     setLoading((current) => ({ ...current, [entity]: true }));
-    setMessages((current) => ({ ...current, [entity]: { type: "ok", text: "Uploading file for mapping preview..." } }));
+    setPreviews((current) => ({ ...current, [entity]: null }));
+    setMessages((current) => ({ ...current, [entity]: { type: "ok", text: "Uploading file..." } }));
     setProgress((current) => ({
       ...current,
-      [entity]: { step: "uploading", message: "Uploading file for mapping preview." }
+      [entity]: { step: "uploading", message: "Uploading file." }
     }));
 
     try {
@@ -440,7 +466,7 @@ export default function ImportsPage() {
         });
         setMessages((current) => ({
           ...current,
-          [entity]: { type: "ok", text: `Uploading preview file to S3 at ${presign.bucket}/${presign.key}...` }
+          [entity]: { type: "ok", text: "Uploading preview file to private storage..." }
         }));
         setProgress((current) => ({
           ...current,
@@ -450,6 +476,7 @@ export default function ImportsPage() {
         try {
           uploadResponse = await fetch(presign.upload_url, {
             method: "PUT",
+            signal: AbortSignal.timeout(120000),
             headers: { "Content-Type": contentType },
             body: file
           });
@@ -457,7 +484,7 @@ export default function ImportsPage() {
           throw new Error("The file could not be uploaded. Check your connection and try again.");
         }
         if (!uploadResponse.ok) {
-          throw new Error(`S3 upload failed: ${uploadResponse.status}`);
+          throw new Error("Private storage rejected the upload. Preview the file again to retry.");
         }
         setMessages((current) => ({
           ...current,
@@ -477,24 +504,22 @@ export default function ImportsPage() {
         setMappings((current) => ({ ...current, [entity]: preview.suggested_mapping }));
         const mappingText = preview.validation.missing_mappings.length
           ? ` Map ${preview.validation.missing_mappings.join(", ")} before importing.`
-          : " Mapping is ready to approve.";
+          : preview.validation.sample_errors.length ? " Check the sample errors." : " Mapping is ready to approve.";
         const errorText = preview.validation.sample_errors.length
           ? ` Sample validation warnings: ${preview.validation.sample_errors.slice(0, 2).join(" ")}`
           : "";
         setMessages((current) => ({
           ...current,
           [entity]: {
-            type: "ok",
+            type: preview.validation.sample_errors.length ? "warning" : "ok",
             text: `Previewed ${preview.row_count_estimate.toLocaleString()} rows and ${preview.detected_columns.length} detected columns.${mappingText}${errorText}`
           }
         }));
         setProgress((current) => ({
           ...current,
           [entity]: {
-            step: preview.validation.missing_mappings.length ? "mapping" : "complete",
-            message: preview.validation.missing_mappings.length
-              ? "Map the missing fields before import."
-              : "Mapping preview is ready for approval."
+            step: preview.validation.status === "ready" ? "complete" : "mapping",
+            message: "Review the mapping before import."
           }
         }));
         void loadAudit();
@@ -504,6 +529,7 @@ export default function ImportsPage() {
       const formData = new FormData();
       formData.append("file", file);
       const body = await apiUpload<UploadResponse>(`/api/import/${entity}`, formData);
+      resetFile(entity);
       setMessages((current) => ({
         ...current,
         [entity]: { type: "ok", text: body.message || "Import complete." }
@@ -529,6 +555,7 @@ export default function ImportsPage() {
   }
 
   async function commitImport(entity: string) {
+    if (!canImport || loading[entity]) return;
     const preview = previews[entity];
     if (!preview) {
       setMessages((current) => ({
@@ -545,7 +572,7 @@ export default function ImportsPage() {
       }));
       return;
     }
-    if (preview.validation.sample_errors.length) {
+    if (preview.validation.sample_errors.length && !mappingChanged(entity, preview)) {
       setMessages((current) => ({
         ...current,
         [entity]: { type: "error", text: "Resolve the sample validation errors before approving this import." }
@@ -559,7 +586,7 @@ export default function ImportsPage() {
     }));
     setProgress((current) => ({
       ...current,
-      [entity]: { step: "queued", message: "Mapping approved. Import worker queued." }
+      [entity]: { step: "mapping", message: "Validating all rows before import." }
     }));
     try {
       const body = await apiPost<ImportCommitResponse>("/api/imports/commit", {
@@ -568,18 +595,20 @@ export default function ImportsPage() {
         key: preview.key,
         mapping: mappings[entity]
       });
-      const status = await pollImportStatus(body.bucket, body.key);
-      if (status.status === "queued" || status.status === "processing") {
+      resetFile(entity);
+      setProgress((current) => ({ ...current, [entity]: { step: "queued", message: "Import queued." } }));
+      const status = await pollImportStatus(body.bucket, body.key).catch(() => null);
+      if (!status || (status.status !== "imported" && status.status !== "failed")) {
         setMessages((current) => ({
           ...current,
           [entity]: {
             type: "warning",
-            text: "The import is still processing. It remains queued safely; refresh import history in a moment for the final result."
+            text: "Import submitted. Refresh import history to check the result before uploading again."
           }
         }));
         setProgress((current) => ({
           ...current,
-          [entity]: { step: "queued", message: "Import is still processing in the background." }
+          [entity]: { step: "queued", message: "Waiting for the final import status." }
         }));
         void loadHistory();
         return;
@@ -591,7 +620,9 @@ export default function ImportsPage() {
       if (status.status === "failed") {
         throw new Error([status.message, ...(status.errors || [])].join(" "));
       }
-      const rowsText = status.rows_imported !== undefined ? ` Imported ${status.rows_imported} rows.` : "";
+      const rowsText = status.rows_imported !== undefined
+        ? ` Imported ${status.rows_imported} ${status.rows_imported === 1 ? "row" : "rows"}.`
+        : "";
       const countsText = status.view_counts
         ? ` Query views refreshed from ${Object.entries(status.view_counts)
             .map(([name, count]) => `${count} ${name.replaceAll("_", " ")}`)
@@ -605,8 +636,6 @@ export default function ImportsPage() {
         ...current,
         [entity]: { step: "complete", message: `${status.message}${rowsText}` }
       }));
-      setPreviews((current) => ({ ...current, [entity]: null }));
-      setMappings((current) => ({ ...current, [entity]: {} }));
       void loadHistory();
       void loadAudit();
     } catch (error) {
@@ -641,6 +670,11 @@ export default function ImportsPage() {
       </header>
 
       {requirementsError ? <div className="message warning" role="alert">Import configuration could not be verified: {requirementsError}</div> : null}
+      {!IS_DEMO_MODE && !canImport && !requirementsError ? (
+        <div className="message info" role="status">
+          {requirements ? "Read-only access. Ask a planner to upload inventory changes." : "Checking import permissions..."}
+        </div>
+      ) : null}
       {IS_DEMO_MODE ? (
         <div className="message info" role="status">
           File uploads are disabled in the demo workspace. You can download the sample exports and templates below; sign in to a live workspace to import operational data.
@@ -687,7 +721,7 @@ export default function ImportsPage() {
               type="file"
               accept=".csv,text/csv,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               onChange={(event) => onFile(entity, event)}
-              disabled={IS_DEMO_MODE}
+              disabled={!canImport || loading[entity]}
             />
             <div className="template-actions">
               <button className="button secondary" type="button" onClick={() => void runDownload(entity, "CSV export", () => downloadExport(entity))}>
@@ -705,9 +739,9 @@ export default function ImportsPage() {
                 </button>
               ) : null}
             </div>
-            <button className="button" type="button" disabled={IS_DEMO_MODE || loading[entity] || !files[entity]} onClick={() => previewImport(entity)}>
+            <button className="button" type="button" disabled={!canImport || loading[entity] || !files[entity]} onClick={() => previewImport(entity)}>
               <Eye size={17} />
-              {loading[entity] ? "Working..." : "Preview file"}
+              {loading[entity] ? "Working..." : requirements?.upload_mode === "presigned_s3" || IS_DEMO_MODE ? "Preview file" : "Import file"}
             </button>
             {progress[entity] ? (
               <div className={`import-progress import-progress-${progress[entity]?.step}`}>
@@ -725,7 +759,7 @@ export default function ImportsPage() {
                   <button
                     className="button"
                     type="button"
-                    disabled={loading[entity] || missing.length > 0 || preview.validation.sample_errors.length > 0}
+                    disabled={!canImport || loading[entity] || missing.length > 0 || (!mappingChanged(entity, preview) && preview.validation.sample_errors.length > 0)}
                     onClick={() => commitImport(entity)}
                   >
                     <CheckCheck size={17} />
@@ -743,6 +777,7 @@ export default function ImportsPage() {
                       <select
                         className="input"
                         value={(mappings[entity] || {})[column] || ""}
+                        disabled={loading[entity]}
                         onChange={(event) => setMapping(entity, column, event.target.value)}
                       >
                         <option value="">Not mapped</option>
@@ -757,6 +792,8 @@ export default function ImportsPage() {
                 </div>
                 {missing.length ? (
                   <div className="message error">Missing mappings: {missing.join(", ")}</div>
+                ) : mappingChanged(entity, preview) ? (
+                  <div className="message info">Mapping changed. All rows will be checked before import.</div>
                 ) : preview.validation.sample_errors.length ? (
                   <div className="message error">{preview.validation.sample_errors.slice(0, 4).join(" ")}</div>
                 ) : (

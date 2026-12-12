@@ -53,7 +53,7 @@ def _require_auth_config(settings: Settings) -> None:
 
 def _normalize_role(role: str | None) -> str:
     normalized = (role or "planner").strip().lower()
-    return normalized if normalized in VALID_ROLES else "planner"
+    return normalized if normalized in VALID_ROLES else "viewer"
 
 
 def _configured_users(settings: Settings) -> Dict[str, Dict[str, str]]:

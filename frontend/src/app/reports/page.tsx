@@ -6,10 +6,11 @@ import { Download, ListChecks, ShieldCheck } from "lucide-react";
 
 import { DataTable } from "@/components/data-table";
 import { PageLoading } from "@/components/feedback";
+import { csvValue } from "@/lib/csv";
 import { MetricCard } from "@/components/metric-card";
 import {
   ActionReviewRow,
-  ActionReviewsResponse,
+  getActionReviews,
   DashboardResponse,
   apiGet,
   formatCurrency,
@@ -27,11 +28,6 @@ function parseCurrency(value: unknown): number {
   if (typeof value === "number") return value;
   const numeric = String(value ?? "").replace(/[^0-9.-]/g, "");
   return numeric ? Number(numeric) : 0;
-}
-
-function escapeCsv(value: unknown): string {
-  const text = String(value ?? "");
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 function reviewValue(row: ActionReviewRow): number {
@@ -76,7 +72,7 @@ function downloadWeeklyRoiCsv(rows: ActionReviewRow[]) {
         row.approved_by,
         row.approved_at || row.approved_at_epoch,
       ]
-        .map(escapeCsv)
+        .map(csvValue)
         .join(",")
     )
     .join("\n");
@@ -95,7 +91,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([apiGet<DashboardResponse>("/api/dashboard"), apiGet<ActionReviewsResponse>("/api/action-reviews")])
+    Promise.all([apiGet<DashboardResponse>("/api/dashboard"), getActionReviews()])
       .then(([dashboard, reviews]) => {
         if (active) setState({ dashboard, reviews: reviews.rows || [], loading: false, error: null });
       })

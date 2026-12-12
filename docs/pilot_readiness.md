@@ -10,7 +10,7 @@ Implemented:
 
 - Dashboard copy frames the product around converting expiring stock into revenue.
 - Demo-mode API fallbacks cover health, auth, AI status, and import requirements.
-- The public demo can show realistic import readiness and system status even when the live API is unavailable.
+- The explicit local demo build can show realistic import readiness and system status without relying on the live API.
 
 Success criteria:
 

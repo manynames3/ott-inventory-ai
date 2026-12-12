@@ -92,15 +92,23 @@ export function ConfirmDialog({
 
   useEffect(() => {
     if (!open) return;
+    const trigger = document.activeElement;
     cancelButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (trigger instanceof HTMLElement) trigger.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onCancel();
     };
     window.addEventListener("keydown", onEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onEscape);
     };
   }, [busy, onCancel, open]);

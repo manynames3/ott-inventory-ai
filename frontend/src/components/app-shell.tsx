@@ -170,7 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       const token = getAuthToken();
       setHasSession(IS_DEMO_MODE || Boolean(token));
       if (!IS_DEMO_MODE && !token) {
-        const next = encodeURIComponent(pathname || "/");
+        const next = encodeURIComponent(window.location.pathname + window.location.search);
         window.location.replace(`/login?next=${next}`);
         return;
       }
@@ -194,6 +194,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
+      if (isAuthPage || isMarketingPage || !hasSession) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         void openSearch();
@@ -210,33 +211,41 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!searchOpen) return;
+    const trigger = document.activeElement;
     const frame = window.requestAnimationFrame(() => searchInputRef.current?.focus());
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.cancelAnimationFrame(frame);
       document.body.style.overflow = previousOverflow;
+      if (trigger instanceof HTMLElement) trigger.focus();
     };
   }, [searchOpen]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
+    const menuButton = menuButtonRef.current;
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const closeOnDesktop = () => { if (desktop.matches) setSidebarOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const frame = window.requestAnimationFrame(() => sidebarRef.current?.querySelector<HTMLElement>("button, a")?.focus());
     return () => {
       document.body.style.overflow = previousOverflow;
       window.cancelAnimationFrame(frame);
+      desktop.removeEventListener("change", closeOnDesktop);
+      menuButton?.focus();
     };
   }, [sidebarOpen]);
 
   async function loadSearchData() {
-    if (searchData || searchLoading) return;
+    if ((searchData && !searchError) || searchLoading) return;
     setSearchLoading(true);
     setSearchError(null);
     const [products, customers] = await Promise.allSettled([
-      apiGet<TableResponse>("/api/products?limit=100"),
-      apiGet<TableResponse>("/api/customers?limit=100")
+      apiGet<TableResponse>("/api/products?limit=1000"),
+      apiGet<TableResponse>("/api/customers?limit=1000")
     ]);
     const productRows = products.status === "fulfilled" ? products.value.rows : [];
     const customerRows = customers.status === "fulfilled" ? customers.value.rows : [];
@@ -287,6 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   if (isMarketingPage || isAuthPage) return <>{children}</>;
+  if (!hasSession) return <main className="empty-state" role="status">Checking your session...</main>;
 
   const username = currentUser?.username;
   const role = currentUser?.role || (IS_DEMO_MODE ? "demo" : "access loading");
@@ -295,8 +305,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={sidebarOpen ? "app-shell sidebar-is-open" : "app-shell"}>
-        <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />
-        <aside className="sidebar" id="primary-navigation" aria-label="Workspace navigation" ref={sidebarRef} onKeyDown={keepFocusInside}>
+        <button className="sidebar-scrim" type="button" aria-hidden="true" tabIndex={-1} onClick={() => setSidebarOpen(false)} />
+        <aside className="sidebar" id="primary-navigation" aria-label="Workspace navigation" ref={sidebarRef} onKeyDown={sidebarOpen ? keepFocusInside : undefined}>
           <div className="sidebar-header">
             <Link href="/" className="brand app-brand-lockup" onClick={() => setSidebarOpen(false)}>
               <img className="app-brand-mark" src="/assets/stocksense-ottogi-logo.svg" alt="" aria-hidden="true" />
@@ -358,7 +368,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            <button className="global-search-trigger" type="button" onClick={() => void openSearch()} aria-keyshortcuts="Meta+K Control+K">
+            <button className="global-search-trigger" type="button" aria-label="Search pages, SKUs, and customers" onClick={() => void openSearch()} aria-keyshortcuts="Meta+K Control+K">
               <Search size={17} aria-hidden="true" />
               <span>Search pages, SKUs, and customers</span>
               <kbd>⌘K</kbd>

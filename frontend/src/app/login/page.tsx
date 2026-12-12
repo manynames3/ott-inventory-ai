@@ -5,7 +5,7 @@ import { ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, LogIn, ShieldCheck 
 
 import {
   completeCognitoLoginFromUrl,
-  ENABLE_DEMO_LOGIN,
+  safeLocalPath,
   getAuthToken,
   IS_COGNITO_AUTH,
   IS_DEMO_MODE,
@@ -14,16 +14,9 @@ import {
   startCognitoLogin
 } from "@/lib/api";
 
-const DEMO_USERNAME = ENABLE_DEMO_LOGIN ? process.env.NEXT_PUBLIC_DEMO_LOGIN_USERNAME || "" : "";
-const DEMO_PASSWORD = ENABLE_DEMO_LOGIN ? process.env.NEXT_PUBLIC_DEMO_LOGIN_PASSWORD || "" : "";
-
-function safeNextPath(value: string | null) {
-  return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
-}
-
 export default function LoginPage() {
-  const [username, setUsername] = useState(DEMO_USERNAME);
-  const [password, setPassword] = useState(DEMO_PASSWORD);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [companyLoading, setCompanyLoading] = useState(false);
@@ -33,11 +26,11 @@ export default function LoginPage() {
 
   const nextPath = useMemo(() => {
     if (typeof window === "undefined") return "/";
-    return safeNextPath(new URLSearchParams(window.location.search).get("next"));
+    return safeLocalPath(new URLSearchParams(window.location.search).get("next"));
   }, []);
 
   useEffect(() => {
-    if (!IS_COGNITO_AUTH) return;
+    if (!IS_COGNITO_AUTH || IS_DEMO_MODE) return;
     const params = new URLSearchParams(window.location.search);
     if (!params.get("code") && getAuthToken() && !IS_DEMO_MODE) {
       window.location.replace(nextPath);
@@ -76,7 +69,10 @@ export default function LoginPage() {
     }
     if (!password) nextErrors.password = "Enter your password.";
     setFieldErrors(nextErrors);
-    if (Object.keys(nextErrors).length) return;
+    if (Object.keys(nextErrors).length) {
+      document.getElementById(nextErrors.username ? "username" : "password")?.focus();
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -105,19 +101,22 @@ export default function LoginPage() {
     }
   }
 
-  function resetDemoCredentials() {
-    setUsername(DEMO_USERNAME);
-    setPassword(DEMO_PASSWORD);
-    setError(null);
-    setFieldErrors({});
+  if (IS_DEMO_MODE) {
+    return (
+      <section className="auth-hero" aria-labelledby="demo-heading">
+        <div className="auth-copy">
+          <img className="auth-logo" src="/assets/stocksense-ottogi-logo.svg" alt="" />
+          <h1 id="demo-heading">StockSense demo</h1>
+          <p>This workspace uses sample inventory. No account is required.</p>
+          <a className="button" href={nextPath}>Open demo workspace</a>
+        </div>
+      </section>
+    );
   }
 
   return (
     <>
       <section className="auth-hero" aria-labelledby="login-heading">
-        {IS_DEMO_MODE ? (
-          <div className="message ok">Demo mode is active.</div>
-        ) : null}
         <div className="auth-copy">
           <img className="auth-logo" src="/assets/stocksense-ottogi-logo.svg" alt="" aria-hidden="true" />
           <div>
@@ -140,13 +139,9 @@ export default function LoginPage() {
           {IS_COGNITO_AUTH ? (
             <>
               <div className="auth-card-header">
-                <p>{ENABLE_DEMO_LOGIN ? "Demo access" : "Workspace sign-in"}</p>
-                <h2>{ENABLE_DEMO_LOGIN ? "Try the live workspace" : "Continue with your work email"}</h2>
-                <span>
-                  {ENABLE_DEMO_LOGIN
-                    ? "Demo credentials are prefilled. Replace them with your own workspace login anytime."
-                    : "Use the email and password assigned by your workspace admin."}
-                </span>
+                <p>Workspace sign-in</p>
+                <h2>Continue with your work email</h2>
+                <span>Use the email and password assigned by your workspace admin.</span>
               </div>
               <div className="form-grid auth-field-grid">
                 <label htmlFor="username">Email</label>
@@ -202,17 +197,7 @@ export default function LoginPage() {
                 {loading || cognitoCallbackLoading ? "Signing in" : "Enter workspace"}
                 {!loading && !cognitoCallbackLoading ? <ArrowRight className="auth-button-arrow" size={17} /> : null}
               </button>
-              <div className={ENABLE_DEMO_LOGIN ? "auth-secondary-actions" : "auth-secondary-actions single"}>
-                {ENABLE_DEMO_LOGIN ? (
-                  <button
-                    className="button secondary auth-secondary-button"
-                    type="button"
-                    onClick={resetDemoCredentials}
-                    disabled={loading || companyLoading}
-                  >
-                    Use demo login
-                  </button>
-                ) : null}
+              <div className="auth-secondary-actions single">
                 <button
                   className="button secondary auth-secondary-button"
                   type="button"
@@ -223,15 +208,9 @@ export default function LoginPage() {
                   Company sign-in
                 </button>
               </div>
-              {ENABLE_DEMO_LOGIN ? (
-                <p className="auth-fine-print">
-                  The demo account has planner access. Admins and invited users can enter their own credentials.
-                </p>
-              ) : (
-                <p className="auth-fine-print">
-                  Access is tied to named users and workspace roles. Contact an admin if your role looks wrong.
-                </p>
-              )}
+              <p className="auth-fine-print">
+                First time signing in or forgot your password? Use company sign-in.
+              </p>
             </>
           ) : (
             <>
@@ -283,7 +262,7 @@ export default function LoginPage() {
               {fieldErrors.password ? <span className="field-error" id="password-error">{fieldErrors.password}</span> : null}
             </div>
             {error ? <div className="message error" role="alert">{error}</div> : null}
-            <button className="button auth-primary-button" type="submit" disabled={loading || IS_DEMO_MODE}>
+            <button className="button auth-primary-button" type="submit" disabled={loading}>
               {loading ? <LockKeyhole size={17} /> : <LogIn size={17} />}
               Sign in
             </button>

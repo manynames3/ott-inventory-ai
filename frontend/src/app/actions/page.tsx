@@ -1,23 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Clock3, FileDown, LayoutDashboard, RotateCcw } from "lucide-react";
+import { FileDown, LayoutDashboard, RotateCcw, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { ConfirmDialog, PageError, PageLoading } from "@/components/feedback";
-import { MetricCard } from "@/components/metric-card";
 import { StatusPill } from "@/components/status-pill";
 import {
-  ActionReviewsResponse,
+  getActionReviews,
   ActionReviewUpsertResponse,
   AuthMeResponse,
   DashboardResponse,
   IS_DEMO_MODE,
   apiGet,
   apiPost,
+  canEditWorkspace,
   formatCurrency
 } from "@/lib/api";
+import { csvValue } from "@/lib/csv";
 import { buildPriorityActions } from "@/lib/priority-actions";
 
 const ACTION_REVIEW_KEY = "stocksense_action_review_v1";
@@ -26,6 +27,7 @@ type ReviewStatus = "open" | "accepted" | "dismissed";
 
 type ActionReviewState = {
   status: ReviewStatus;
+  revision?: string;
   note?: string;
   updated_by?: string;
   approved_by?: string;
@@ -72,11 +74,6 @@ function text(value: unknown): string {
   return String(value);
 }
 
-function csvValue(value: unknown): string {
-  const output = text(value).replaceAll('"', '""');
-  return /[",\n]/.test(output) ? `"${output}"` : output;
-}
-
 function formatTimestamp(value?: string) {
   if (!value) return "";
   const date = new Date(value);
@@ -90,6 +87,9 @@ function formatTimestamp(value?: string) {
 }
 
 export default function ActionsPage() {
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [visibleCount, setVisibleCount] = useState(18);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reviewState, setReviewState] = useState<Record<string, ActionReviewState>>({});
@@ -98,6 +98,7 @@ export default function ActionsPage() {
   const [reviewNotice, setReviewNotice] = useState<{ tone: "ok" | "warning"; text: string } | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(!IS_DEMO_MODE);
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
+  const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthMeResponse["user"] | null>(null);
 
@@ -110,7 +111,7 @@ export default function ActionsPage() {
   useEffect(() => {
     apiGet<AuthMeResponse>("/api/auth/me")
       .then((body) => setCurrentUser(body.user))
-      .catch(() => setCurrentUser(null));
+      .catch(() => setCurrentUser({ role: "unavailable" }));
   }, []);
 
   useEffect(() => {
@@ -122,13 +123,14 @@ export default function ActionsPage() {
       }, 0);
       return () => window.clearTimeout(timeout);
     }
-    apiGet<ActionReviewsResponse>("/api/action-reviews")
+    getActionReviews()
       .then((body) => {
         const serverState: Record<string, ActionReviewState> = {};
         const serverNotes: Record<string, string> = {};
         for (const row of body.rows) {
           serverState[row.action_key] = {
             status: row.status,
+            revision: row.revision,
             note: row.note || "",
             updated_by: row.updated_by || "",
             approved_by: row.approved_by || "",
@@ -156,7 +158,15 @@ export default function ActionsPage() {
 
   const actions = useMemo(() => (dashboard ? buildPriorityActions(dashboard) : []), [dashboard]);
   const p1Count = actions.filter((row) => row.priority === "P1").length;
-  const visibleActions = actions.slice(0, 18);
+  const historyReady = !reviewsLoading && reviewStorage !== "unavailable";
+  const query = search.trim().toLowerCase();
+  const matching = actions.filter(row => {
+    const status = reviewState[actionKey(row)]?.status || "open";
+    return (filter === "all" || filter === status) && (!query ||
+      [row.sku, row.product_name, row.warehouse, row.lot_id, row.action_type]
+        .some(value => String(value ?? "").toLowerCase().includes(query)));
+  });
+  const visibleActions = matching.slice(0, visibleCount);
   const reorderValue = dashboard?.kpis.recommended_reorder_value || 0;
   const wasteValue = dashboard?.kpis.waste_reduction_opportunity || 0;
   const reviewCounts = useMemo(() => {
@@ -175,19 +185,20 @@ export default function ActionsPage() {
   }, [actions, reviewState]);
   const reviewStateCount = Object.keys(reviewState).length;
   const canApproveActions = Boolean(currentUser?.can_approve_actions || IS_DEMO_MODE);
-  const canEditReviews = !reviewsLoading && (IS_DEMO_MODE || reviewStorage === "server");
-  const userRole = currentUser?.role || (IS_DEMO_MODE ? "approver" : "planner");
+  const canEditReviews = !reviewsLoading && (IS_DEMO_MODE || (reviewStorage === "server" && canEditWorkspace(currentUser?.role)));
+  const userRole = currentUser?.role || (IS_DEMO_MODE ? "approver" : "checking");
   const username = currentUser?.username || (IS_DEMO_MODE ? "demo-planner" : "unknown");
 
   function persistReview(next: Record<string, ActionReviewState>) {
-    setReviewState(next);
     window.localStorage.setItem(ACTION_REVIEW_KEY, JSON.stringify(next));
+    setReviewState(next);
   }
 
   function applyServerReview(key: string, body: ActionReviewUpsertResponse) {
     const row = body.row;
     const nextState: ActionReviewState = {
       status: row.status,
+      revision: row.revision,
       note: row.note || "",
       updated_by: row.updated_by || "",
       approved_by: row.approved_by || "",
@@ -199,7 +210,9 @@ export default function ActionsPage() {
     setReviewStorage("server");
   }
 
-  async function setActionStatus(key: string, status: ReviewStatus, row: Record<string, unknown>) {
+  async function setActionStatus(key: string, status: ReviewStatus, row: Record<string, unknown>, noteOnly = false) {
+    if (busyActionKey) return;
+    setNoticeKey(key);
     if (!canEditReviews) {
       setReviewNotice({ tone: "warning", text: "Review controls are unavailable until the workspace review service reconnects." });
       return;
@@ -215,74 +228,34 @@ export default function ActionsPage() {
     }
     setBusyActionKey(key);
     setReviewNotice(null);
-    if (IS_DEMO_MODE) {
-      persistReview({
-        ...reviewState,
-        [key]: {
-          ...reviewState[key],
-          status,
-          note,
-          updated_by: username,
-          approved_by: status === "accepted" ? username : status === "open" ? "" : reviewState[key]?.approved_by,
-          approved_at: status === "accepted" ? new Date().toISOString() : status === "open" ? "" : reviewState[key]?.approved_at,
-          updated_at: new Date().toISOString()
-        }
-      });
-      setReviewNotice({ tone: "ok", text: `Demo review marked ${status === "accepted" ? "approved" : status}.` });
-      setBusyActionKey(null);
-      return;
-    }
     try {
+      if (IS_DEMO_MODE) {
+        const now = new Date().toISOString();
+        persistReview({
+          ...reviewState,
+          [key]: {
+            status,
+            note,
+            updated_by: username,
+            approved_by: status === "accepted" ? reviewState[key]?.approved_by || username : "",
+            approved_at: status === "accepted" ? reviewState[key]?.approved_at || now : "",
+            updated_at: now
+          }
+        });
+        setReviewNotice({ tone: "ok", text: "Demo review saved in this browser." });
+        return;
+      }
       const body = await apiPost<ActionReviewUpsertResponse>("/api/action-reviews", {
         action_key: key,
+        expected_revision: reviewState[key]?.revision ?? null,
         status,
         note,
         action_snapshot: row
       });
       applyServerReview(key, body);
-      setReviewNotice({ tone: "ok", text: `Action ${status === "accepted" ? "approved" : status}. The workspace review record is saved.` });
+      setReviewNotice({ tone: "ok", text: noteOnly ? "Planner note saved." : `Action ${status === "accepted" ? "approved" : status}. The workspace review record is saved.` });
     } catch (err) {
       setReviewNotice({ tone: "warning", text: err instanceof Error ? err.message : "The review could not be saved." });
-    } finally {
-      setBusyActionKey(null);
-    }
-  }
-
-  async function saveNote(key: string, note: string, row: Record<string, unknown>) {
-    const status = reviewState[key]?.status || "open";
-    if (note === (reviewState[key]?.note || "")) return;
-    if (!canEditReviews) {
-      setReviewNotice({ tone: "warning", text: "The note was not saved because the workspace review service is unavailable." });
-      return;
-    }
-    setBusyActionKey(key);
-    setReviewNotice(null);
-    if (IS_DEMO_MODE) {
-      persistReview({
-        ...reviewState,
-        [key]: {
-          ...reviewState[key],
-          status,
-          note,
-          updated_by: username,
-          updated_at: new Date().toISOString()
-        }
-      });
-      setReviewNotice({ tone: "ok", text: "Demo planner note saved in this browser." });
-      setBusyActionKey(null);
-      return;
-    }
-    try {
-      const body = await apiPost<ActionReviewUpsertResponse>("/api/action-reviews", {
-        action_key: key,
-        status,
-        note,
-        action_snapshot: row
-      });
-      applyServerReview(key, body);
-      setReviewNotice({ tone: "ok", text: "Planner note saved to the workspace review record." });
-    } catch (err) {
-      setReviewNotice({ tone: "warning", text: err instanceof Error ? err.message : "The planner note could not be saved." });
     } finally {
       setBusyActionKey(null);
     }
@@ -336,6 +309,7 @@ export default function ActionsPage() {
   }
 
   async function clearReviewState() {
+    setNoticeKey(null);
     if (!canApproveActions) {
       setReviewNotice({ tone: "warning", text: "Approver or admin access is required to clear planner review history." });
       return;
@@ -386,11 +360,8 @@ export default function ActionsPage() {
     <>
       <header className="page-header">
         <div>
-          <h1>Today&apos;s Priority Actions</h1>
-          <p>
-            Ranked planner queue for fill-rate protection, waste prevention, and FEFO (First Expired, First Out)
-            execution.
-          </p>
+          <h1>Priority actions</h1>
+          <p>Review stockout risks, expiring lots and replenishment decisions.</p>
         </div>
         <div className="toolbar">
           <Link className="button secondary" href="/">
@@ -403,47 +374,17 @@ export default function ActionsPage() {
         </div>
       </header>
 
-      <section className="metrics-grid">
-        <MetricCard label="P1 actions" value={p1Count.toLocaleString()} tone="stockout" />
-        <MetricCard label="Open review items" value={reviewCounts.open.toLocaleString()} tone="risk" />
-        <MetricCard label="Approved in planner review" value={reviewCounts.accepted.toLocaleString()} tone="value" />
-        <MetricCard label="Reorder dollars in queue" value={formatCurrency(reorderValue)} tone="reorder" />
-        <MetricCard label="Recoverable before expiry" value={formatCurrency(wasteValue)} tone="waste" />
-      </section>
+      <dl className="queue-summary">
+        <div><dt>Urgent (P1)</dt><dd>{p1Count.toLocaleString()}</dd></div>
+        <div><dt>Open</dt><dd>{historyReady ? reviewCounts.open.toLocaleString() : "-"}</dd></div>
+        <div><dt>Approved</dt><dd>{historyReady ? reviewCounts.accepted.toLocaleString() : "-"}</dd></div>
+        <div><dt>Reorder value</dt><dd>{formatCurrency(reorderValue)}</dd></div>
+        <div><dt>Recoverable</dt><dd>{formatCurrency(wasteValue)}</dd></div>
+      </dl>
 
-      <section className="grid-3 buyer-value-grid">
-        <div className="insight-card compact">
-          <span className="insight-icon stockout">
-            <AlertTriangle size={18} />
-          </span>
-          <h2>Protect Fill Rate</h2>
-          <p>Act first on stockout-risk rows where lead-time demand exceeds usable inventory.</p>
-        </div>
-        <div className="insight-card compact">
-          <span className="insight-icon waste">
-            <Clock3 size={18} />
-          </span>
-          <h2>Prevent Waste</h2>
-          <p>Move near-expiring lots by allocation, transfer, promotion, or discount before newer lots ship.</p>
-        </div>
-        <div className="insight-card compact">
-          <span className="insight-icon planner">
-            <CheckCircle2 size={18} />
-          </span>
-          <h2>Defend The Decision</h2>
-          <p>Each action includes the operational reason and confidence note a planner can challenge.</p>
-        </div>
-      </section>
-
-      <section className="panel">
+      <section className="panel review-queue">
         <div className="panel-header">
-          <div>
-            <h2>Planner Review Queue</h2>
-            <p>
-              Review recommendations, capture planner notes, and export the queue for follow-up. These controls do not
-              place orders or write back to ERP.
-            </p>
-          </div>
+          <h2>Planner review</h2>
           <div className="toolbar">
             <button
               className="button secondary"
@@ -452,43 +393,53 @@ export default function ActionsPage() {
               disabled={!reviewStateCount || !canApproveActions || !canEditReviews || Boolean(busyActionKey)}
             >
               <RotateCcw size={17} />
-              Clear review state
+              Clear history
             </button>
-            <button className="button secondary" type="button" onClick={downloadReviewedCsv} disabled={!actions.length}>
+            <button className="button secondary" type="button" onClick={downloadReviewedCsv} disabled={!actions.length || reviewsLoading || reviewStorage === "unavailable" || Boolean(busyActionKey)}>
               <FileDown size={17} />
-              Export reviewed CSV
+              Export queue CSV
             </button>
           </div>
         </div>
-        <div className="message info" role="status">
-          {reviewsLoading
-            ? "Loading workspace review history."
-            : reviewStorage === "server"
-              ? "Planner decisions are saved to the workspace review record."
-              : reviewStorage === "browser"
-                ? "Demo review state is saved only in this browser."
-                : "Workspace review controls are temporarily paused."}
-          {" "}Current role: {userRole}. Approval requires approver or admin access.
+        <div className="queue-filters">
+          <label className="queue-search">
+            <Search size={17} aria-hidden="true" />
+            <input className="input" type="search" aria-label="Search actions" placeholder="Search SKU, product or lot"
+              value={search} onChange={event => { setSearch(event.target.value); setVisibleCount(18); }} />
+          </label>
+          <select className="input" aria-label="Review status" value={filter} disabled={!historyReady}
+            onChange={event => { setFilter(event.target.value); setVisibleCount(18); }}>
+            <option value="all">All statuses</option>
+            <option value="open">Open</option>
+            <option value="accepted">Approved</option>
+            <option value="dismissed">Dismissed</option>
+          </select>
         </div>
-        {reviewNotice ? <div className={`message ${reviewNotice.tone}`} role={reviewNotice.tone === "warning" ? "alert" : "status"}>{reviewNotice.text}</div> : null}
-        {actions.length > 18 ? (
-          <p className="metrics-helper">
-            Showing the top 18 actions by urgency. Exported CSV includes all {actions.length.toLocaleString()} actions.
-          </p>
+        <p className="queue-caption" role="status">
+          {reviewsLoading ? "Loading review history..." : `Showing ${visibleActions.length} of ${matching.length} matching actions.`}
+          {" "}Current role: {userRole}. {userRole === "viewer"
+            ? "Read-only access."
+            : userRole === "unavailable" ? "Refresh to verify permissions." : IS_DEMO_MODE
+              ? "Reviews are saved in this browser only." : "Approvals do not place orders."}
+        </p>
+        {(!noticeKey || !visibleActions.some(row => actionKey(row) === noticeKey)) && reviewNotice ? (
+          <div className={`message ${reviewNotice.tone}`} role={reviewNotice.tone === "warning" ? "alert" : "status"}>{reviewNotice.text}</div>
         ) : null}
-        {actions.length ? (
+        {visibleActions.length ? (
           <div className="planner-review-list">
             {visibleActions.map((row) => {
               const key = actionKey(row);
               const state = reviewState[key] || { status: "open" as ReviewStatus };
               const note = noteDrafts[key] ?? state.note ?? "";
+              const locked = !canEditReviews || Boolean(busyActionKey) || (state.status === "accepted" && !canApproveActions);
+              const dirty = note !== (state.note || "");
               return (
                 <article className="planner-review-card" key={key}>
                   <div className="planner-review-heading">
                     <div>
                       <div className="planner-review-tags">
                         <StatusPill value={row.priority} />
-                        <StatusPill value={state.status} />
+                        {historyReady ? <StatusPill value={state.status} /> : null}
                       </div>
                       <h3>
                         {text(row.action_type)}: {text(row.sku)}
@@ -531,17 +482,17 @@ export default function ActionsPage() {
                   <div className="planner-review-status">
                     <span>Review evidence</span>
                     <p>
-                      {state.updated_at
+                      {!historyReady ? "Review status unavailable." : state.updated_at
                         ? `Last updated by ${state.updated_by || "unknown"} on ${formatTimestamp(state.updated_at)}.`
                         : "Not reviewed yet."}
-                      {state.approved_by
+                      {!historyReady ? null : state.approved_by
                         ? ` Approved by ${state.approved_by} on ${formatTimestamp(state.approved_at)}.`
                         : " Approval is required before this becomes an execution handoff."}
                     </p>
                   </div>
 
                   <label className="planner-note-label">
-                    <span>Planner note</span>
+                    <span>Planner note{dirty ? " (unsaved)" : ""}</span>
                     <textarea
                       className="textarea"
                       value={note}
@@ -552,18 +503,30 @@ export default function ActionsPage() {
                           [key]: event.target.value
                         }))
                       }
-                      onBlur={(event) => void saveNote(key, event.currentTarget.value, row)}
                       maxLength={500}
-                      disabled={!canEditReviews || busyActionKey === key}
+                      disabled={locked}
                     />
                   </label>
 
+                  {noticeKey === key && reviewNotice ? (
+                    <div className={`message ${reviewNotice.tone}`} role={reviewNotice.tone === "warning" ? "alert" : "status"}>
+                      {reviewNotice.text}
+                    </div>
+                  ) : null}
                   <div className="toolbar planner-review-actions">
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => void setActionStatus(key, state.status, row, true)}
+                      disabled={locked || !dirty}
+                    >
+                      {busyActionKey === key ? "Saving..." : "Save note"}
+                    </button>
                     <button
                       className="button"
                       type="button"
                       onClick={() => void setActionStatus(key, "accepted", row)}
-                      disabled={!canApproveActions || !canEditReviews || busyActionKey === key}
+                      disabled={!canApproveActions || locked || state.status === "accepted"}
                     >
                       Approve
                     </button>
@@ -571,7 +534,7 @@ export default function ActionsPage() {
                       className="button secondary"
                       type="button"
                       onClick={() => void setActionStatus(key, "dismissed", row)}
-                      disabled={!canEditReviews || busyActionKey === key}
+                      disabled={locked || state.status === "dismissed"}
                     >
                       Dismiss
                     </button>
@@ -580,7 +543,7 @@ export default function ActionsPage() {
                         className="button secondary"
                         type="button"
                         onClick={() => void setActionStatus(key, "open", row)}
-                        disabled={!canEditReviews || busyActionKey === key}
+                        disabled={locked}
                       >
                         Reopen
                       </button>
@@ -589,9 +552,23 @@ export default function ActionsPage() {
                 </article>
               );
             })}
+            {visibleCount < matching.length ? (
+              <button className="button secondary" type="button" onClick={() => setVisibleCount(count => count + 18)}>
+                Show more actions ({matching.length - visibleCount} remaining)
+              </button>
+            ) : null}
           </div>
         ) : (
-          <div className="empty-state">No priority actions need planner review right now.</div>
+          <div className="empty-state" role="status">
+            {actions.length ? (
+              <>
+                <p>No actions match these filters.</p>
+                <button className="button secondary" type="button" onClick={() => { setSearch(""); setFilter("all"); setVisibleCount(18); }}>
+                  Clear filters
+                </button>
+              </>
+            ) : "No priority actions need planner review right now."}
+          </div>
         )}
       </section>
 
